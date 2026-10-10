@@ -115,8 +115,8 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="user-avatar-mini">
             {getInitials(displayName || 'User')}
           </div>
-          <span className="pill-text">{displayName || `@${username}`}</span>
-          <ChevronDown size={12} color="var(--text-muted)" />
+          <span className="pill-text user-pill-text">{displayName || `@${username}`}</span>
+          <ChevronDown size={12} color="var(--text-muted)" className="user-pill-chevron" />
         </button>
 
         {/* Theme Switcher Button */}

@@ -124,3 +124,49 @@ export interface PrintJobRecord {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface PushSubscriptionKeys {
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  userId: string;
+  endpoint: string;
+  keys: PushSubscriptionKeys;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type HardwareEventType =
+  | 'paper_jam'
+  | 'out_of_paper'
+  | 'door_open'
+  | 'offline'
+  | 'resumed'
+  | 'low_ink';
+
+export type EventSeverity = 'info' | 'warning' | 'error';
+
+export interface PrinterHardwareEvent {
+  id: string;
+  printerId: string;
+  eventType: HardwareEventType;
+  severity: EventSeverity;
+  message: string;
+  createdAt: string;
+}
+
+export interface WebPushPayload {
+  title: string;
+  body: string;
+  icon?: string;
+  badge?: string;
+  tag?: string;
+  data?: {
+    jobId?: string;
+    printerId?: string;
+    url?: string;
+  };
+}

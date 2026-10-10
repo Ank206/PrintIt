@@ -1,6 +1,7 @@
-import React, { useRef } from 'react';
-import { FileText, Upload, AlertCircle } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { FileText, Upload, AlertCircle, RefreshCw, Lock } from 'lucide-react';
 import { MAX_FILE_SIZE_BYTES } from '@printit/shared';
+import { PdfCanvasPreview } from './PdfCanvasPreview.js';
 
 interface DocumentsTabProps {
   documentFile: File | null;
@@ -14,7 +15,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
   onDocumentRemoved,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleFile = (file: File) => {
     setError(null);
@@ -42,89 +43,160 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
         }}
       />
 
-      <div
-        onClick={() => inputRef.current?.click()}
-        style={{
-          border: '2px dashed var(--border-subtle)',
-          borderRadius: 'var(--radius-lg)',
-          padding: '36px 20px',
-          textAlign: 'center',
-          cursor: 'pointer',
-          background: 'var(--bg-surface)',
-          transition: 'all 0.2s ease',
-        }}
-      >
-        {documentFile ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '54px',
-                height: '54px',
-                borderRadius: '50%',
-                background: 'rgba(16, 185, 129, 0.15)',
-                color: 'var(--accent-emerald)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <FileText size={28} />
-            </div>
-            <div>
-              <p style={{ fontWeight: 600, fontSize: '1rem', color: 'var(--text-primary)' }}>
-                {documentFile.name}
-              </p>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                {(documentFile.size / (1024 * 1024)).toFixed(2)} MB • PDF Document
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDocumentRemoved();
-              }}
-              style={{
-                marginTop: '6px',
-                background: 'rgba(244, 63, 94, 0.1)',
-                border: '1px solid rgba(244, 63, 94, 0.3)',
-                color: 'var(--accent-rose)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '4px 12px',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
-              }}
-            >
-              Change PDF
-            </button>
+      {!documentFile ? (
+        <div
+          onClick={() => inputRef.current?.click()}
+          style={{
+            border: '2px dashed var(--border-subtle)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '48px 20px',
+            textAlign: 'center',
+            cursor: 'pointer',
+            background: 'var(--bg-surface)',
+            transition: 'all 0.2s ease',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '12px',
+          }}
+        >
+          <div
+            style={{
+              width: '56px',
+              height: '56px',
+              borderRadius: '50%',
+              background: 'rgba(59, 130, 246, 0.1)',
+              color: 'var(--accent-blue)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Upload size={28} />
           </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '54px',
-                height: '54px',
-                borderRadius: '50%',
-                background: 'rgba(59, 130, 246, 0.1)',
-                color: 'var(--accent-blue)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Upload size={26} />
+          <div>
+            <p style={{ fontWeight: 600, fontSize: '1.05rem', color: 'var(--text-primary)' }}>
+              Upload PDF Document
+            </p>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+              PDF only • Max 25 MB • End-to-end encrypted
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          {/* File Meta Header Card */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '14px 16px',
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              <div
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'rgba(16, 185, 129, 0.15)',
+                  color: 'var(--accent-emerald)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <FileText size={22} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <p
+                  style={{
+                    fontWeight: 600,
+                    fontSize: '0.9rem',
+                    color: 'var(--text-primary)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {documentFile.name}
+                </p>
+                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  {(documentFile.size / (1024 * 1024)).toFixed(2)} MB • PDF Document
+                </p>
+              </div>
             </div>
-            <div>
-              <p style={{ fontWeight: 600, fontSize: '1rem', color: 'var(--text-primary)' }}>
-                Upload PDF Document
-              </p>
-              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                PDF only • Max 25 MB • End-to-end encrypted
-              </p>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                className="btn-ghost"
+                style={{
+                  padding: '6px 12px',
+                  fontSize: '0.75rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                }}
+              >
+                <RefreshCw size={13} />
+                <span>Replace</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onDocumentRemoved}
+                style={{
+                  background: 'rgba(244, 63, 94, 0.1)',
+                  border: '1px solid rgba(244, 63, 94, 0.3)',
+                  color: 'var(--accent-rose)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: '6px 12px',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                  fontWeight: 600,
+                }}
+              >
+                Remove
+              </button>
             </div>
           </div>
-        )}
-      </div>
+
+          {/* Non-Editable Pure Canvas Document Preview */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Document Sheet Preview
+              </span>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  fontSize: '0.7rem',
+                  fontWeight: 600,
+                  color: 'var(--accent-emerald)',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  padding: '2px 8px',
+                  borderRadius: 'var(--radius-full)',
+                }}
+              >
+                <Lock size={11} />
+                Non-Editable
+              </span>
+            </div>
+
+            <PdfCanvasPreview file={documentFile} maxHeight="500px" />
+          </div>
+        </div>
+      )}
 
       {error && (
         <div

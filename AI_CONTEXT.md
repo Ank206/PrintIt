@@ -45,7 +45,8 @@ PrintIt/
 │       ├── 0006-daemon-pairing-flow.md
 │       ├── 0007-printer-membership-flow.md
 │       ├── 0008-name-stamp-placement.md
-│       └── 0009-data-retention-ttl.md
+│       ├── 0009-data-retention-ttl.md
+│       └── 0010-realtime-and-push-notification-pipeline.md
 ├── packages/
 │   └── shared/                 # Shared types, manifest schemas, layout geometry
 ├── apps/
@@ -65,7 +66,8 @@ PrintIt/
 - **Phase 3, Milestone 3 (Printers & Membership):** COMPLETED (RFC 8628 pairing flow, join code engine, approval queue SQL, daemon setup CLI, tests).
 - **Phase 3, Milestone 4 (Job Pipeline & Encryption Engine):** COMPLETED (Hardened RPCs with caller authentication, libsodium E2EE, RAM composition, CUPS spooler, SQLite WAL journal, cross-language tests).
 - **Phase 3, Milestone 5 (Print UI & Interactive Preview):** COMPLETED (React + Vite PWA, horizontal bottom layout selector, true A4 preview, PDF tab, queue/cancel modal).
-- **Phase 3, Milestone 6 (Live Status & Notifications):** READY TO START (Supabase Realtime WebSockets, Web Push API Service Worker, error taxonomy).
+- **Phase 3, Milestone 6 (Live Status & Notifications & UI QA Refinements):** COMPLETED (Supabase Realtime WebSockets, in-app toast card system, Web Push Service Worker with background lock-screen notifications, send-web-push Edge Function, hardware error routing, Final Preview confirmation review screen with state preservation, long-press photo slot toolbar with border/center fit & 90° rotation, non-editable visual PDF document preview, mobile modal dynamic viewport scroll locking, Decision 0010 recorded).
+- **Phase 3, Milestone 7 (Hardening & Security Verification):** READY TO START (pg_cron lease/TTL reconciliation, Turnstile bot mitigation, test suite for all 23 threat cases).
 
 ---
 

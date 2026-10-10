@@ -2,15 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { Image as ImageIcon, FileText, CheckCircle, Loader2 } from 'lucide-react';
 import { LayoutType, PrintQuality } from '@printit/shared';
 import { Header } from './components/Header.js';
-import { A4PreviewSheet } from './components/A4PreviewSheet.js';
+import { A4PreviewSheet, SlotConfig } from './components/A4PreviewSheet.js';
 import { LayoutSelectorBar } from './components/LayoutSelectorBar.js';
 import { ControlsCard } from './components/ControlsCard.js';
 import { DocumentsTab } from './components/DocumentsTab.js';
 import { HistoryModal, UIJob } from './components/HistoryModal.js';
 import { ProfileModal } from './components/ProfileModal.js';
 import { JoinPrinterModal, JoinedPrinter } from './components/JoinPrinterModal.js';
+import { FinalPreviewModal } from './components/FinalPreviewModal.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import { OnboardingScreen } from './components/OnboardingScreen.js';
+import { ToastNotification, ToastItem } from './components/ToastNotification.js';
+import { realtimeService } from './services/realtime.js';
+import { checkPushSupport, requestPushPermission, unsubscribePush } from './services/pushNotifications.js';
 
 export const App: React.FC = () => {
   // Theme state: dark / light with localStorage persistence
@@ -34,6 +38,7 @@ export const App: React.FC = () => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isPrintersOpen, setIsPrintersOpen] = useState(false);
+  const [isFinalPreviewOpen, setIsFinalPreviewOpen] = useState(false);
 
   // App navigation inside main workspace
   const [activeTab, setActiveTab] = useState<'photos' | 'documents'>('photos');
@@ -42,6 +47,22 @@ export const App: React.FC = () => {
   const [currentLayout, setCurrentLayout] = useState<LayoutType>('4-on-1');
   const [photos, setPhotos] = useState<(File | null)[]>([null, null, null, null]);
   const [photoPreviews, setPhotoPreviews] = useState<(string | null)[]>([null, null, null, null]);
+  const [slotConfigs, setSlotConfigs] = useState<SlotConfig[]>([
+    { fitMode: 'cover', rotation: 0 },
+    { fitMode: 'cover', rotation: 0 },
+    { fitMode: 'cover', rotation: 0 },
+    { fitMode: 'cover', rotation: 0 },
+  ]);
+
+  // Lock body scroll on mobile and desktop when any modal is open
+  useEffect(() => {
+    const isAnyModalOpen =
+      isHistoryOpen || isProfileOpen || isPrintersOpen || isFinalPreviewOpen;
+    document.body.classList.toggle('modal-open', isAnyModalOpen);
+    return () => {
+      document.body.classList.remove('modal-open');
+    };
+  }, [isHistoryOpen, isProfileOpen, isPrintersOpen, isFinalPreviewOpen]);
 
   // Document state
   const [documentFile, setDocumentFile] = useState<File | null>(null);
@@ -104,6 +125,125 @@ export const App: React.FC = () => {
 
   const currentPrinter = joinedPrinters.find((p) => p.id === activePrinterId) || joinedPrinters[0];
 
+  // Realtime toasts & push notification states
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [, setPushPermission] = useState<NotificationPermission>('default');
+  const [isPushEnabled, setIsPushEnabled] = useState<boolean>(() => {
+    return localStorage.getItem('printit-push-enabled') === 'true';
+  });
+
+  const addToast = (toast: Omit<ToastItem, 'id' | 'timestamp'>) => {
+    const id = crypto.randomUUID();
+    const item: ToastItem = { ...toast, id, timestamp: Date.now() };
+    setToasts((prev) => [...prev, item]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 6000);
+  };
+
+  const handleDismissToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const handleTogglePush = async (enable: boolean) => {
+    if (enable) {
+      const res = await requestPushPermission();
+      const currentPerm = typeof Notification !== 'undefined' ? Notification.permission : 'default';
+      setPushPermission(currentPerm);
+
+      if (res.success || currentPerm === 'granted') {
+        setIsPushEnabled(true);
+        localStorage.setItem('printit-push-enabled', 'true');
+        addToast({
+          type: 'info',
+          title: 'Push Notifications Active',
+          message: 'Lock-screen updates enabled for print job completions.',
+        });
+      } else {
+        setIsPushEnabled(false);
+        localStorage.setItem('printit-push-enabled', 'false');
+        addToast({
+          type: 'info',
+          title: 'Notification Status',
+          message: res.error || 'Notification permission was denied by browser.',
+        });
+      }
+    } else {
+      await unsubscribePush();
+      setIsPushEnabled(false);
+      localStorage.setItem('printit-push-enabled', 'false');
+      addToast({
+        type: 'info',
+        title: 'Push Notifications Disabled',
+        message: 'Background lock-screen push alerts have been turned off.',
+      });
+    }
+  };
+
+  useEffect(() => {
+    checkPushSupport().then((status) => {
+      setPushPermission(status.permission);
+      if (status.permission !== 'granted') {
+        setIsPushEnabled(false);
+      }
+    });
+
+    const unsubscribeJob = realtimeService.onJobUpdate((update) => {
+      setJobs((prev) =>
+        prev.map((j) => (j.id === update.jobId ? { ...j, status: update.status } : j))
+      );
+
+      if (update.status === 'claimed') {
+        addToast({
+          type: 'job',
+          status: 'claimed',
+          title: 'Job Claimed',
+          message: `${currentPrinter.name} has claimed your job and verified decryption in RAM.`,
+          printerName: currentPrinter.name,
+        });
+      } else if (update.status === 'printing') {
+        addToast({
+          type: 'job',
+          status: 'printing',
+          title: 'Printing In Progress',
+          message: `${currentPrinter.name} is printing your sheets now.`,
+          printerName: currentPrinter.name,
+        });
+      } else if (update.status === 'printed') {
+        addToast({
+          type: 'job',
+          status: 'printed',
+          title: 'Print Complete',
+          message: `Your document is printed and ready for pickup!`,
+          printerName: currentPrinter.name,
+        });
+      } else if (update.status === 'failed') {
+        addToast({
+          type: 'job',
+          status: 'failed',
+          title: 'Print Failed',
+          message: update.errorMessage || 'Printing failed. Check printer queue.',
+          printerName: currentPrinter.name,
+        });
+      }
+    });
+
+    const unsubscribeAlert = realtimeService.onPrinterAlert((alert) => {
+      addToast({
+        type: 'hardware',
+        hardwareEvent: alert.eventType,
+        title: 'Printer Alert',
+        message: alert.message,
+        printerName: currentPrinter.name,
+      });
+    });
+
+    return () => {
+      unsubscribeJob();
+      unsubscribeAlert();
+    };
+  }, [currentPrinter.name]);
+
   // Photo handlers
   const handlePhotoSelected = (slotIndex: number, file: File) => {
     const newPhotos = [...photos];
@@ -119,6 +259,14 @@ export const App: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  const handleUpdateSlotConfig = (slotIndex: number, update: Partial<SlotConfig>) => {
+    setSlotConfigs((prev) => {
+      const copy = [...prev];
+      copy[slotIndex] = { ...(copy[slotIndex] || { fitMode: 'cover', rotation: 0 }), ...update };
+      return copy;
+    });
+  };
+
   const handlePhotoRemoved = (slotIndex: number) => {
     const newPhotos = [...photos];
     newPhotos[slotIndex] = null;
@@ -127,14 +275,22 @@ export const App: React.FC = () => {
     const newPreviews = [...photoPreviews];
     newPreviews[slotIndex] = null;
     setPhotoPreviews(newPreviews);
+
+    handleUpdateSlotConfig(slotIndex, { fitMode: 'cover', rotation: 0 });
   };
 
   // Check if ready to print
   const hasPhotos = photoPreviews.some((p) => p !== null);
   const canPrint = activeTab === 'photos' ? hasPhotos : documentFile !== null;
 
-  // Print submission handler
-  const handlePrint = async () => {
+  // Print button click opens Final Preview Screen (retaining state if user backs out)
+  const handlePrintClick = () => {
+    if (!canPrint || isSubmitting) return;
+    setIsFinalPreviewOpen(true);
+  };
+
+  // Print submission handler triggered from FinalPreviewModal "Confirm & Print"
+  const handleConfirmPrint = async () => {
     if (!canPrint || isSubmitting) return;
 
     setIsSubmitting(true);
@@ -168,14 +324,26 @@ export const App: React.FC = () => {
 
       setSuccessMessage(`Print job submitted securely to ${currentPrinter.name}!`);
 
-      // Clean up workspace state to prevent accidental duplicate submissions
+      // Clean up workspace state upon confirmed print to prevent accidental duplicate submissions
       setPhotos([null, null, null, null]);
       setPhotoPreviews([null, null, null, null]);
+      setSlotConfigs([
+        { fitMode: 'cover', rotation: 0 },
+        { fitMode: 'cover', rotation: 0 },
+        { fitMode: 'cover', rotation: 0 },
+        { fitMode: 'cover', rotation: 0 },
+      ]);
       setDocumentFile(null);
       setCopies(1);
 
+      // Close the final preview modal
+      setIsFinalPreviewOpen(false);
+
       // Clear success banner after 4.5 seconds
       setTimeout(() => setSuccessMessage(null), 4500);
+
+      // Trigger live Realtime lifecycle transitions (claimed -> printing -> printed)
+      realtimeService.simulateJobLifecycle(jobId, currentPrinter.id);
     } catch (err) {
       console.error('Print submission error:', err);
     } finally {
@@ -366,6 +534,8 @@ export const App: React.FC = () => {
               displayName={userProfile.displayName}
               phone={userProfile.phone}
               color={color}
+              slotConfigs={slotConfigs}
+              onUpdateSlotConfig={handleUpdateSlotConfig}
             />
           ) : (
             <DocumentsTab
@@ -415,7 +585,7 @@ export const App: React.FC = () => {
               type="button"
               className="btn-print"
               disabled={!canPrint || isSubmitting}
-              onClick={handlePrint}
+              onClick={handlePrintClick}
             >
               {isSubmitting ? (
                 <>
@@ -456,6 +626,9 @@ export const App: React.FC = () => {
         theme={theme}
         onToggleTheme={toggleTheme}
         stats={stats}
+        isPushEnabled={isPushEnabled}
+        onTogglePush={handleTogglePush}
+        onNavigateScreen={setCurrentScreen}
       />
 
       {/* Printer Switching & Join Code Modal */}
@@ -466,6 +639,33 @@ export const App: React.FC = () => {
         activePrinterId={activePrinterId}
         onSelectPrinter={(id) => setActivePrinterId(id)}
         onAddPrinter={handleAddPrinter}
+      />
+
+      {/* Final Print Confirmation & WYSIWYG Review Modal */}
+      <FinalPreviewModal
+        isOpen={isFinalPreviewOpen}
+        onClose={() => setIsFinalPreviewOpen(false)}
+        onConfirm={handleConfirmPrint}
+        activeTab={activeTab}
+        layout={currentLayout}
+        photoPreviews={photoPreviews}
+        slotConfigs={slotConfigs}
+        documentFile={documentFile}
+        copies={copies}
+        color={color}
+        quality={quality}
+        includeNameStamp={includeNameStamp}
+        displayName={userProfile.displayName}
+        phone={userProfile.phone}
+        printerName={currentPrinter.name}
+        isSubmitting={isSubmitting}
+      />
+
+      {/* Live In-App Toast Notifications */}
+      <ToastNotification
+        toasts={toasts}
+        onDismiss={handleDismissToast}
+        onOpenQueue={() => setIsHistoryOpen(true)}
       />
     </div>
   );

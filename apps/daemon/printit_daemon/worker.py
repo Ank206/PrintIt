@@ -71,6 +71,28 @@ class DaemonWorker:
         ).execute()
         return bool(res.data and res.data.get("success"))
 
+    def report_printer_event(
+        self,
+        supabase_client: Any,
+        event_type: str,
+        severity: str,
+        message: str
+    ) -> bool:
+        """
+        Reports physical printer hardware alerts (paper jam, out of paper, offline)
+        to the server, triggering error routing to the owner and delayed users.
+        """
+        res = supabase_client.rpc(
+            "rpc_report_printer_event",
+            {
+                "p_printer_id": self.printer_id,
+                "p_event_type": event_type,
+                "p_severity": severity,
+                "p_message": message,
+            }
+        ).execute()
+        return bool(res.data and res.data.get("success"))
+
     def process_job_payload(
         self,
         job_id: str,

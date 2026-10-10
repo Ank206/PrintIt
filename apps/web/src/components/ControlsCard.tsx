@@ -86,51 +86,25 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
         </div>
       </div>
 
-      {/* Coloured Toggle */}
+      {/* Coloured Toggle Switch */}
       <div className="control-row">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Palette size={16} color="var(--accent-emerald)" />
-            <span className="control-label">Colored</span>
+            <span className="control-label">Full Color</span>
           </div>
-          <span className="control-hint">Full color vs. Black & White</span>
+          <span className="control-hint">
+            {color ? 'Full color photo output' : 'Black & White grayscale output'}
+          </span>
         </div>
-        <div style={{ display: 'flex', background: 'var(--bg-surface-elevated)', borderRadius: 'var(--radius-sm)', padding: '2px' }}>
-          <button
-            type="button"
-            onClick={() => onColorChange(true)}
-            style={{
-              padding: '6px 14px',
-              border: 'none',
-              borderRadius: 'var(--radius-sm)',
-              background: color ? 'var(--accent-emerald)' : 'transparent',
-              color: color ? '#fff' : 'var(--text-secondary)',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
-          >
-            Yes
-          </button>
-          <button
-            type="button"
-            onClick={() => onColorChange(false)}
-            style={{
-              padding: '6px 14px',
-              border: 'none',
-              borderRadius: 'var(--radius-sm)',
-              background: !color ? 'var(--accent-blue)' : 'transparent',
-              color: !color ? '#fff' : 'var(--text-secondary)',
-              fontWeight: 600,
-              fontSize: '0.85rem',
-              cursor: 'pointer',
-              transition: 'all 0.2s ease',
-            }}
-          >
-            No
-          </button>
-        </div>
+        <label className="toggle-switch">
+          <input
+            type="checkbox"
+            checked={color}
+            onChange={(e) => onColorChange(e.target.checked)}
+          />
+          <span className="toggle-slider" />
+        </label>
       </div>
 
       {/* Print Quality */}
@@ -163,7 +137,7 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
         </select>
       </div>
 
-      {/* Name Stamp Margin Footer Toggle */}
+      {/* Name Stamp Margin Footer Toggle Switch */}
       <div className="control-row">
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -172,38 +146,13 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
           </div>
           <span className="control-hint">Print your name on sheet margin</span>
         </div>
-        <label style={{ position: 'relative', display: 'inline-block', width: '44px', height: '24px', cursor: 'pointer' }}>
+        <label className="toggle-switch">
           <input
             type="checkbox"
             checked={includeNameStamp}
             onChange={(e) => onIncludeNameStampChange(e.target.checked)}
-            style={{ opacity: 0, width: 0, height: 0 }}
           />
-          <span
-            style={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              backgroundColor: includeNameStamp ? 'var(--accent-emerald)' : 'rgba(255, 255, 255, 0.1)',
-              borderRadius: '24px',
-              transition: 'all 0.2s ease',
-            }}
-          >
-            <span
-              style={{
-                position: 'absolute',
-                height: '18px',
-                width: '18px',
-                left: includeNameStamp ? '23px' : '3px',
-                bottom: '3px',
-                backgroundColor: 'white',
-                borderRadius: '50%',
-                transition: 'all 0.2s ease',
-              }}
-            />
-          </span>
+          <span className="toggle-slider" />
         </label>
       </div>
     </div>
