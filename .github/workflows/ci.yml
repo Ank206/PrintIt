@@ -1,0 +1,50 @@
+name: PrintIt CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  shared-tests:
+    name: Shared Package Tests & Types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Tests (Vitest)
+        run: npm run test
+
+      - name: Build TypeScript Packages
+        run: npm run build
+
+  daemon-tests:
+    name: Daemon Lint & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r apps/daemon/requirements.txt
+
+      - name: Run Python Tests
+        run: |
+          pytest apps/daemon

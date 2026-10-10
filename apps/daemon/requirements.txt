@@ -1,0 +1,6 @@
+pynacl>=1.5.0
+pillow>=10.4.0
+reportlab>=4.2.0
+supabase>=2.8.0
+python-dotenv>=1.0.1
+pytest>=8.3.0
