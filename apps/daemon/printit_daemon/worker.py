@@ -93,6 +93,19 @@ class DaemonWorker:
         ).execute()
         return bool(res.data and res.data.get("success"))
 
+    def send_heartbeat(self, supabase_client: Any, status: str = "online") -> bool:
+        """
+        Emits a heartbeat ping to update last_seen_at and maintain online printer status.
+        """
+        try:
+            res = supabase_client.rpc(
+                "rpc_heartbeat_printer",
+                {"p_status": status}
+            ).execute()
+            return bool(res.data and res.data.get("success"))
+        except Exception:
+            return False
+
     def process_job_payload(
         self,
         job_id: str,

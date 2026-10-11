@@ -73,3 +73,111 @@ class CUPSClient:
                 return "active"
 
         return "completed"  # If it cleared the active spool without failure
+
+    def cancel_cups_job(self, cups_job_id: int, printer_name: Optional[str] = None) -> bool:
+        """
+        Cancels a running or queued job in the CUPS spooler using `cancel`.
+        """
+        target = printer_name or self.default_printer
+        job_spec = f"{target}-{cups_job_id}"
+        cmd = ["cancel", job_spec]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        return res.returncode == 0
+
+    def get_printer_status(self, printer_name: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Queries CUPS for physical printer hardware status (idle, printing, paper jam, empty tray, offline).
+        Returns: Dict containing 'is_available', 'state', 'alert', 'message'
+        """
+        target = printer_name or self.default_printer
+        cmd = ["lpstat", "-p", target]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+        if res.returncode != 0:
+            err = res.stderr.strip()
+            if "scheduler is not running" in err.lower():
+                return {
+                    "is_available": False,
+                    "state": "scheduler_stopped",
+                    "alert": "offline",
+                    "message": "CUPS scheduler daemon is not running"
+                }
+            return {
+                "is_available": False,
+                "state": "unknown",
+                "alert": "offline",
+                "message": err or "Printer queue not found"
+            }
+
+        output = res.stdout.lower()
+        full_text = res.stdout.strip()
+
+        # Check for hardware error alerts
+        if "out of paper" in output or "media-empty" in output or "tray empty" in output:
+            return {
+                "is_available": True,
+                "state": "error",
+                "alert": "out_of_paper",
+                "message": full_text
+            }
+
+        if "jam" in output or "media-jam" in output:
+            return {
+                "is_available": True,
+                "state": "error",
+                "alert": "paper_jam",
+                "message": full_text
+            }
+
+        if "offline" in output or "not responding" in output or "unplugged" in output:
+            return {
+                "is_available": False,
+                "state": "offline",
+                "alert": "offline",
+                "message": full_text
+            }
+
+        if "disabled" in output or "paused" in output:
+            return {
+                "is_available": True,
+                "state": "paused",
+                "alert": "paused",
+                "message": full_text
+            }
+
+        if "printing" in output:
+            return {
+                "is_available": True,
+                "state": "printing",
+                "alert": None,
+                "message": full_text
+            }
+
+        return {
+            "is_available": True,
+            "state": "idle",
+            "alert": None,
+            "message": full_text
+        }
+
+    def detect_printers(self) -> List[Dict[str, str]]:
+        """
+        Detects installed local CUPS printer queues using `lpstat -v` or `lpstat -a`.
+        Returns list of dicts with 'name' and 'device_uri'.
+        """
+        cmd = ["lpstat", "-v"]
+        res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            return []
+
+        printers = []
+        # Line format: "device for Epson_L380: usb://EPSON/L380%20Series?serial=..."
+        for line in res.stdout.splitlines():
+            match = re.search(r"device for ([^:]+):\s*(.+)", line)
+            if match:
+                printers.append({
+                    "name": match.group(1).strip(),
+                    "device_uri": match.group(2).strip()
+                })
+
+        return printers

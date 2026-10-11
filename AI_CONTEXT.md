@@ -67,7 +67,8 @@ PrintIt/
 - **Phase 3, Milestone 4 (Job Pipeline & Encryption Engine):** COMPLETED (Hardened RPCs with caller authentication, libsodium E2EE, RAM composition, CUPS spooler, SQLite WAL journal, cross-language tests).
 - **Phase 3, Milestone 5 (Print UI & Interactive Preview):** COMPLETED (React + Vite PWA, horizontal bottom layout selector, true A4 preview, PDF tab, queue/cancel modal).
 - **Phase 3, Milestone 6 (Live Status & Notifications & UI QA Refinements):** COMPLETED (Supabase Realtime WebSockets, in-app toast card system, Web Push Service Worker with background lock-screen notifications, send-web-push Edge Function, hardware error routing, Final Preview confirmation review screen with state preservation, long-press photo slot toolbar with border/center fit & 90° rotation, non-editable visual PDF document preview, mobile modal dynamic viewport scroll locking, Decision 0010 recorded).
-- **Phase 3, Milestone 7 (Hardening & Security Verification):** READY TO START (pg_cron lease/TTL reconciliation, Turnstile bot mitigation, test suite for all 23 threat cases).
+- **Phase 3, Milestone 7 (Hardening & Security Verification):** COMPLETED (pg_cron lease/TTL reconciliation, heartbeat offline detection, storage purge queue, join code rate limiting, test suite for threat cases, Decision 0014 recorded).
+- **Phase 3, Milestone 8 (Real-Printer Testing):** READY TO START (Physical hardware QA on Epson L380, tray empty / jam simulation, sleep recovery).
 
 ---
 
