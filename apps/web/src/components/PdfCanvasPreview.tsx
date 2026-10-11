@@ -1,10 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist';
-import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { ChevronLeft, ChevronRight, Loader2, FileText, ZoomIn, ZoomOut } from 'lucide-react';
-
-// Configure the PDF.js web worker cleanly
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+import PdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
+import { ChevronLeft, ChevronRight, Loader2, FileText, ZoomIn, ZoomOut, RefreshCw } from 'lucide-react';
 
 interface PdfCanvasPreviewProps {
   file: File | null;
@@ -19,6 +16,7 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderTaskRef = useRef<any>(null);
+  const activeWorkerRef = useRef<{ rawWorker: Worker; pdfWorker: any } | null>(null);
 
   const [pdfDoc, setPdfDoc] = useState<any>(null);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -27,51 +25,96 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(1.0);
 
-  // Load the document when file changes
+  const cleanupWorker = () => {
+    if (activeWorkerRef.current) {
+      try {
+        activeWorkerRef.current.pdfWorker?.destroy();
+      } catch {}
+      try {
+        activeWorkerRef.current.rawWorker?.terminate();
+      } catch {}
+      activeWorkerRef.current = null;
+    }
+  };
+
+  // Clean up workers on unmount
   useEffect(() => {
+    return () => {
+      cleanupWorker();
+      if (renderTaskRef.current) {
+        try {
+          renderTaskRef.current.cancel();
+        } catch {}
+      }
+    };
+  }, []);
+
+  // Load document with dedicated worker instance to avoid port collision
+  const loadPdf = async () => {
     if (!file) {
+      cleanupWorker();
       setPdfDoc(null);
       setTotalPages(0);
       setCurrentPage(1);
       return;
     }
 
-    let isCancelled = false;
     setIsLoading(true);
     setError(null);
 
-    const loadPdf = async () => {
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      let doc = null;
+      let lastErr = null;
+
+      // Strategy 1: Dedicated fresh inline worker instance (100% offline, isolated port)
       try {
-        const arrayBuffer = await file.arrayBuffer();
-        if (isCancelled) return;
+        cleanupWorker();
+        const rawWorker = new PdfjsWorker();
+        const pdfWorker = pdfjsLib.PDFWorker.fromPort({ port: rawWorker as any });
+        activeWorkerRef.current = { rawWorker, pdfWorker };
 
         const loadingTask = pdfjsLib.getDocument({
           data: new Uint8Array(arrayBuffer),
-          // Disable unneeded features to prevent any console logging
-          isEvalSupported: false,
+          worker: pdfWorker,
         });
+        doc = await loadingTask.promise;
+      } catch (err1) {
+        lastErr = err1;
+        console.warn('Dedicated inline worker attempt failed, trying fallback...', err1);
+        cleanupWorker();
+      }
 
-        const doc = await loadingTask.promise;
-        if (isCancelled) return;
+      // Strategy 2: Direct getDocument fallback
+      if (!doc) {
+        try {
+          const fallbackTask = pdfjsLib.getDocument({
+            data: new Uint8Array(arrayBuffer),
+          });
+          doc = await fallbackTask.promise;
+        } catch (err2) {
+          lastErr = err2;
+          console.warn('Direct fallback failed:', err2);
+        }
+      }
 
+      if (doc) {
         setPdfDoc(doc);
         setTotalPages(doc.numPages);
         setCurrentPage(1);
-      } catch (err: any) {
-        console.error('PDF parsing error:', err);
-        if (!isCancelled) {
-          setError('Could not render PDF preview. The file will still print securely.');
-        }
-      } finally {
-        if (!isCancelled) setIsLoading(false);
+      } else {
+        throw lastErr || new Error('Unable to render PDF content');
       }
-    };
+    } catch (err: any) {
+      console.error('All PDF preview strategies failed:', err);
+      setError(err?.message || 'Could not render PDF preview on this device.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
+  useEffect(() => {
     loadPdf();
-
-    return () => {
-      isCancelled = true;
-    };
   }, [file]);
 
   // Render the current page onto canvas
@@ -96,11 +139,16 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
 
         // Base unscaled viewport
         const baseViewport = page.getViewport({ scale: 1 });
-        
-        // Target container width
-        const containerWidth = canvas.parentElement?.clientWidth || 360;
-        // Scale to fit width nicely with user zoom multiplier
-        const fitScale = (containerWidth / baseViewport.width) * 0.96 * zoomScale;
+
+        // Calculate available inner width excluding parent padding
+        const parentElem = canvas.parentElement;
+        const parentStyles = parentElem ? window.getComputedStyle(parentElem) : null;
+        const padLeft = parentStyles ? parseFloat(parentStyles.paddingLeft) || 12 : 12;
+        const padRight = parentStyles ? parseFloat(parentStyles.paddingRight) || 12 : 12;
+        const availableWidth = Math.max(180, (parentElem?.clientWidth || 360) - padLeft - padRight);
+
+        // Scale to fit available width perfectly with user zoom multiplier
+        const fitScale = (availableWidth / baseViewport.width) * zoomScale;
         const viewport = page.getViewport({ scale: fitScale });
 
         // High-DPI crisp canvas rendering
@@ -155,6 +203,9 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
         flexDirection: 'column',
         alignItems: 'center',
         width: '100%',
+        maxWidth: '100%',
+        minWidth: 0,
+        boxSizing: 'border-box',
         background: 'var(--bg-surface-elevated)',
         border: '1px solid var(--border-subtle)',
         borderRadius: 'var(--radius-lg)',
@@ -166,10 +217,13 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
       <div
         style={{
           width: '100%',
+          maxWidth: '100%',
+          minWidth: 0,
+          boxSizing: 'border-box',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '8px 14px',
+          padding: '8px 12px',
           background: 'var(--bg-surface)',
           borderBottom: '1px solid var(--border-subtle)',
           fontSize: '0.8rem',
@@ -177,16 +231,16 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
           gap: '8px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <FileText size={15} color="var(--accent-blue)" />
-          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+          <FileText size={15} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
+          <span style={{ fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>
             Page {currentPage} of {totalPages || 1}
           </span>
         </div>
 
         {/* Page navigation controls */}
         {totalPages > 1 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
             <button
               type="button"
               className="btn-ghost"
@@ -214,7 +268,7 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
         )}
 
         {/* Zoom Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
           <button
             type="button"
             className="btn-ghost"
@@ -243,12 +297,15 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
       <div
         style={{
           width: '100%',
+          maxWidth: '100%',
+          minWidth: 0,
+          boxSizing: 'border-box',
           maxHeight: maxHeight,
           overflow: 'auto',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'flex-start',
-          padding: '16px',
+          padding: '12px',
           background: 'rgba(0, 0, 0, 0.08)',
           position: 'relative',
         }}
@@ -284,16 +341,34 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
               padding: '36px 16px',
               textAlign: 'center',
               color: 'var(--text-muted)',
-              gap: '8px',
+              gap: '12px',
             }}
           >
             <FileText size={42} color="var(--accent-blue)" />
-            <p style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-              {file.name}
-            </p>
-            <span style={{ fontSize: '0.78rem' }}>
-              {(file.size / (1024 * 1024)).toFixed(2)} MB • Non-Editable Document
-            </span>
+            <div>
+              <p style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
+                {file.name}
+              </p>
+              <p style={{ fontSize: '0.78rem', marginTop: '2px' }}>
+                {(file.size / (1024 * 1024)).toFixed(2)} MB • Non-Editable Document
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={loadPdf}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '0.78rem',
+                padding: '6px 14px',
+                borderRadius: 'var(--radius-sm)',
+              }}
+            >
+              <RefreshCw size={13} />
+              <span>Retry Preview</span>
+            </button>
           </div>
         ) : (
           <canvas
@@ -305,7 +380,7 @@ export const PdfCanvasPreview: React.FC<PdfCanvasPreviewProps> = ({
               borderRadius: '3px',
               maxWidth: '100%',
               userSelect: 'none',
-              pointerEvents: 'none', // Strictly non-editable and non-selectable
+              pointerEvents: 'none',
             }}
           />
         )}

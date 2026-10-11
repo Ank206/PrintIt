@@ -48,10 +48,10 @@ export const App: React.FC = () => {
   const [photos, setPhotos] = useState<(File | null)[]>([null, null, null, null]);
   const [photoPreviews, setPhotoPreviews] = useState<(string | null)[]>([null, null, null, null]);
   const [slotConfigs, setSlotConfigs] = useState<SlotConfig[]>([
-    { fitMode: 'cover', rotation: 0 },
-    { fitMode: 'cover', rotation: 0 },
-    { fitMode: 'cover', rotation: 0 },
-    { fitMode: 'cover', rotation: 0 },
+    { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+    { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+    { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+    { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
   ]);
 
   // Lock body scroll on mobile and desktop when any modal is open
@@ -276,7 +276,7 @@ export const App: React.FC = () => {
     newPreviews[slotIndex] = null;
     setPhotoPreviews(newPreviews);
 
-    handleUpdateSlotConfig(slotIndex, { fitMode: 'cover', rotation: 0 });
+    handleUpdateSlotConfig(slotIndex, { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 });
   };
 
   // Check if ready to print
@@ -328,10 +328,10 @@ export const App: React.FC = () => {
       setPhotos([null, null, null, null]);
       setPhotoPreviews([null, null, null, null]);
       setSlotConfigs([
-        { fitMode: 'cover', rotation: 0 },
-        { fitMode: 'cover', rotation: 0 },
-        { fitMode: 'cover', rotation: 0 },
-        { fitMode: 'cover', rotation: 0 },
+        { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+        { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+        { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+        { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
       ]);
       setDocumentFile(null);
       setCopies(1);
@@ -508,16 +508,18 @@ export const App: React.FC = () => {
             className={`mode-tab-btn ${activeTab === 'photos' ? 'active' : ''}`}
             onClick={() => setActiveTab('photos')}
           >
-            <ImageIcon size={18} />
-            <span>Photo Print & Layout</span>
+            <ImageIcon size={18} style={{ flexShrink: 0 }} />
+            <span className="tab-label-full">Photo Print & Layout</span>
+            <span className="tab-label-short">Photos</span>
           </button>
           <button
             type="button"
             className={`mode-tab-btn ${activeTab === 'documents' ? 'active' : ''}`}
             onClick={() => setActiveTab('documents')}
           >
-            <FileText size={18} />
-            <span>PDF Documents</span>
+            <FileText size={18} style={{ flexShrink: 0 }} />
+            <span className="tab-label-full">PDF Documents</span>
+            <span className="tab-label-short">PDFs</span>
           </button>
         </div>
 

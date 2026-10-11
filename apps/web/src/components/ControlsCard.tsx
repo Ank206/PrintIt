@@ -27,14 +27,14 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
     <div className="control-card">
       {/* Copies Selector */}
       <div className="control-row">
-        <div>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Copy size={16} color="var(--accent-blue)" />
+            <Copy size={16} color="var(--accent-blue)" style={{ flexShrink: 0 }} />
             <span className="control-label">Copies</span>
           </div>
           <span className="control-hint">Number of sheets to print (max 5)</span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
           <button
             type="button"
             onClick={() => onCopiesChange(Math.max(1, copies - 1))}
@@ -88,16 +88,16 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
 
       {/* Coloured Toggle Switch */}
       <div className="control-row">
-        <div>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Palette size={16} color="var(--accent-emerald)" />
+            <Palette size={16} color="var(--accent-emerald)" style={{ flexShrink: 0 }} />
             <span className="control-label">Full Color</span>
           </div>
           <span className="control-hint">
             {color ? 'Full color photo output' : 'Black & White grayscale output'}
           </span>
         </div>
-        <label className="toggle-switch">
+        <label className="toggle-switch" style={{ flexShrink: 0 }}>
           <input
             type="checkbox"
             checked={color}
@@ -109,9 +109,9 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
 
       {/* Print Quality */}
       <div className="control-row">
-        <div>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sliders size={16} color="var(--accent-amber)" />
+            <Sliders size={16} color="var(--accent-amber)" style={{ flexShrink: 0 }} />
             <span className="control-label">Print Quality</span>
           </div>
           <span className="control-hint">CUPS resolution mode</span>
@@ -125,10 +125,12 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
             borderRadius: 'var(--radius-sm)',
             padding: '6px 10px',
             color: 'var(--text-primary)',
-            fontSize: '0.85rem',
+            fontSize: '0.82rem',
             fontWeight: 600,
             cursor: 'pointer',
             outline: 'none',
+            maxWidth: '145px',
+            flexShrink: 0,
           }}
         >
           <option value="draft">Draft (Fast)</option>
@@ -139,14 +141,14 @@ export const ControlsCard: React.FC<ControlsCardProps> = ({
 
       {/* Name Stamp Margin Footer Toggle Switch */}
       <div className="control-row">
-        <div>
+        <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Tag size={16} color="var(--accent-rose)" />
+            <Tag size={16} color="var(--accent-rose)" style={{ flexShrink: 0 }} />
             <span className="control-label">Name Footer Stamp</span>
           </div>
           <span className="control-hint">Print your name on sheet margin</span>
         </div>
-        <label className="toggle-switch">
+        <label className="toggle-switch" style={{ flexShrink: 0 }}>
           <input
             type="checkbox"
             checked={includeNameStamp}

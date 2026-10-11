@@ -84,25 +84,30 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
           </div>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%', maxWidth: '100%', minWidth: 0 }}>
           {/* File Meta Header Card */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              padding: '14px 16px',
+              padding: '12px 14px',
               background: 'var(--bg-surface)',
               border: '1px solid var(--border-subtle)',
               borderRadius: 'var(--radius-md)',
-              gap: '12px',
+              gap: '10px',
+              flexWrap: 'wrap',
+              width: '100%',
+              maxWidth: '100%',
+              minWidth: 0,
+              boxSizing: 'border-box',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 180px' }}>
               <div
                 style={{
-                  width: '42px',
-                  height: '42px',
+                  width: '40px',
+                  height: '40px',
                   borderRadius: 'var(--radius-md)',
                   background: 'rgba(16, 185, 129, 0.15)',
                   color: 'var(--accent-emerald)',
@@ -114,26 +119,27 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
               >
                 <FileText size={22} />
               </div>
-              <div style={{ minWidth: 0 }}>
+              <div style={{ minWidth: 0, flex: 1 }}>
                 <p
                   style={{
                     fontWeight: 600,
-                    fontSize: '0.9rem',
+                    fontSize: '0.88rem',
                     color: 'var(--text-primary)',
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                   }}
+                  title={documentFile.name}
                 >
                   {documentFile.name}
                 </p>
-                <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                <p style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
                   {(documentFile.size / (1024 * 1024)).toFixed(2)} MB • PDF Document
                 </p>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
@@ -170,8 +176,8 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
           </div>
 
           {/* Non-Editable Pure Canvas Document Preview */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', maxWidth: '100%', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 4px', flexWrap: 'wrap', gap: '6px', minWidth: 0 }}>
               <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
                 Document Sheet Preview
               </span>
@@ -186,6 +192,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({
                   background: 'rgba(16, 185, 129, 0.12)',
                   padding: '2px 8px',
                   borderRadius: 'var(--radius-full)',
+                  flexShrink: 0,
                 }}
               >
                 <Lock size={11} />
