@@ -21,9 +21,9 @@ describe('Milestone 7 Threat Matrix Security Verification (Shared Package)', () 
     });
 
     it('rejects tampered or corrupt join codes with invalid lengths or checksums', () => {
-      expect(parseJoinCode('SHORT-CODE')).toBeNull();
-      expect(parseJoinCode('TOO-LONG-CODE-1234-5678-9012-3456')).toBeNull();
-      expect(parseJoinCode('INVALID!CHARS!NOT!CROCKFORD!')).toBeNull();
+      expect(() => parseJoinCode('SHORT-CODE')).toThrow();
+      expect(() => parseJoinCode('TOO-LONG-CODE-1234-5678-9012-3456')).toThrow();
+      expect(() => parseJoinCode('INVALID!CHARS!NOT!CROCKFORD!')).toThrow();
     });
 
     it('rejects mismatched fingerprints when joining printer', () => {

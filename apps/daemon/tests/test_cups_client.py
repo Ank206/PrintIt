@@ -35,6 +35,16 @@ class TestCUPSClient(unittest.TestCase):
         self.assertIn("2", args)
 
     @patch("subprocess.run")
+    def test_submit_job_parsing_edge_cases(self, mock_run):
+        # Case 1: Printer name with digits and hyphen (must not capture printer model or file count)
+        mock_run.return_value = MagicMock(returncode=0, stdout="request id is Epson-L380-999 (1 file(s))\n", stderr="")
+        self.assertEqual(self.cups.submit_job("/dev/shm/test.pdf", "job-1"), 999)
+
+        # Case 2: Destination-less raw job ID format
+        mock_run.return_value = MagicMock(returncode=0, stdout="request id is 842 (1 file(s))\n", stderr="")
+        self.assertEqual(self.cups.submit_job("/dev/shm/test.pdf", "job-2"), 842)
+
+    @patch("subprocess.run")
     def test_get_job_state_completed(self, mock_run):
         mock_run.return_value = MagicMock(
             returncode=0,
@@ -44,6 +54,20 @@ class TestCUPSClient(unittest.TestCase):
 
         state = self.cups.get_job_state(42)
         self.assertEqual(state, "completed")
+
+    @patch("subprocess.run")
+    def test_get_job_state_failed_and_unknown(self, mock_run):
+        # Failed state detection
+        mock_run.return_value = MagicMock(
+            returncode=0,
+            stdout="Epson_L380-43 user 1024 Thu Oct 10 20:00:00 2026 aborted\n",
+            stderr=""
+        )
+        self.assertEqual(self.cups.get_job_state(43), "failed")
+
+        # Unknown state when job is not in history or active queue
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        self.assertEqual(self.cups.get_job_state(9999), "unknown")
 
     @patch("subprocess.run")
     def test_get_printer_status_idle(self, mock_run):

@@ -21,7 +21,9 @@ export interface ParsedJoinCode {
   raw: string;
   normalized: string;
   secretPart: string; // 12 characters
+  randomPart: string; // Alias for secretPart
   fingerprintPart: string; // 10 characters
+  fingerprint: string; // Alias for fingerprintPart
   formatted: string; // e.g. XXXX-XXXX-XXXX-XXXX-XXXX-XX
 }
 
@@ -48,7 +50,9 @@ export function parseJoinCode(rawCode: string): ParsedJoinCode {
     raw: rawCode,
     normalized,
     secretPart,
+    randomPart: secretPart,
     fingerprintPart,
+    fingerprint: fingerprintPart,
     formatted,
   };
 }
@@ -59,4 +63,37 @@ export function formatFingerprint(fingerprint: string): string {
     throw new Error('Fingerprint must be 10 characters');
   }
   return `${clean.slice(0, 4)}-${clean.slice(4, 8)}-${clean.slice(8, 10)}`;
+}
+
+export function isValidFingerprint(fingerprint: string): boolean {
+  const clean = fingerprint.replace(/[-\s]/g, '').toUpperCase();
+  return clean.length === 10 && CROCKFORD_BASE32_REGEX.test(clean);
+}
+
+export function verifyFingerprint(expected: string, candidate: string): boolean {
+  const cleanA = expected.replace(/[-\s]/g, '').toUpperCase();
+  const cleanB = candidate.replace(/[-\s]/g, '').toUpperCase();
+  return cleanA === cleanB && cleanA.length === 10;
+}
+
+export function formatJoinCode(rawCode: string): string {
+  try {
+    const p = parseJoinCode(rawCode);
+    return p.formatted;
+  } catch {
+    return rawCode;
+  }
+}
+
+/**
+ * Computes deterministic SHA-256 hash for join code verification against PostgreSQL printers.join_code_hash.
+ */
+export async function computeJoinCodeHash(fingerprint: string, secretPart: string): Promise<string> {
+  const cleanFp = fingerprint.replace(/[-\s]/g, '').toUpperCase();
+  const cleanSec = secretPart.replace(/[-\s]/g, '').toUpperCase();
+  const data = new TextEncoder().encode(`${cleanFp}:${cleanSec}`);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }

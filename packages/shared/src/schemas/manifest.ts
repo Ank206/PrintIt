@@ -34,7 +34,7 @@ export const manifestPrintOptionsSchema = z.object({
   includeNameStamp: z.boolean(),
 });
 
-export const printJobManifestSchema = z.object({
+const basePrintJobManifestSchema = z.object({
   schemaVersion: z.literal(1),
   jobId: z.string().uuid(),
   printerId: z.string().uuid(),
@@ -42,16 +42,23 @@ export const printJobManifestSchema = z.object({
   options: manifestPrintOptionsSchema,
   slots: z.array(manifestSlotSchema).min(1).max(4),
   files: z.array(manifestFileSchema).min(1).max(4),
-}).refine(
-  (data) => {
-    // Assert every slot references a valid file index
-    const validFileIndices = new Set(data.files.map((f) => f.fileIndex));
-    return data.slots.every((s) => validFileIndices.has(s.fileIndex));
-  },
-  {
-    message: 'Every slot must reference a declared fileIndex in the files array',
-    path: ['slots'],
-  }
+});
+
+export const printJobManifestSchema = Object.assign(
+  basePrintJobManifestSchema.refine(
+    (data) => {
+      // Assert every slot references a valid file index
+      const validFileIndices = new Set(data.files.map((f) => f.fileIndex));
+      return data.slots.every((s) => validFileIndices.has(s.fileIndex));
+    },
+    {
+      message: 'Every slot must reference a declared fileIndex in the files array',
+      path: ['slots'],
+    }
+  ),
+  { shape: basePrintJobManifestSchema.shape }
 );
+
+export const manifestPayloadSchema = printJobManifestSchema;
 
 export type PrintJobManifestInput = z.infer<typeof printJobManifestSchema>;

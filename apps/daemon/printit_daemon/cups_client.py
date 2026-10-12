@@ -42,15 +42,22 @@ class CUPSClient:
         if res.returncode != 0:
             raise RuntimeError(f"CUPS lp submission failed: {res.stderr.strip()}")
 
-        # Parse job ID from output: "request id is Epson_L380-42 (1 file(s))"
-        match = re.search(r"-(\d+)\s+", res.stdout)
+        # Parse job ID from standard CUPS output formats:
+        # e.g. "request id is Epson_L380-42 (1 file(s))" or "request id is 42 (1 file(s))"
+        # 1. Match destination-jobid pattern before the file count
+        match = re.search(r"request id is \S*?-(\d+)\b", res.stdout, re.IGNORECASE)
         if match:
             return int(match.group(1))
 
-        # Fallback if pattern matches elsewhere
-        digits = re.findall(r"\b\d+\b", res.stdout)
-        if digits:
-            return int(digits[-1])
+        # 2. Match raw integer job id after "request id is"
+        match = re.search(r"request id is (\d+)\b", res.stdout, re.IGNORECASE)
+        if match:
+            return int(match.group(1))
+
+        # 3. Match any hyphen-separated job ID immediately preceding parenthetical file count: "-(\d+)\s*\("
+        match = re.search(r"-(\d+)\s*\(", res.stdout)
+        if match:
+            return int(match.group(1))
 
         return 0
 
@@ -59,20 +66,36 @@ class CUPSClient:
         Queries CUPS for job state.
         Returns: 'completed', 'active', 'failed', or 'unknown'
         """
+        if cups_job_id <= 0:
+            return "unknown"
+
         cmd = ["lpstat", "-W", "all"]
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if res.returncode != 0:
             return "unknown"
 
-        # Search for job entry
-        target_pattern = f"-{cups_job_id}\\b"
+        # Search for job entry: <printer>-<cups_job_id>
+        target_pattern = rf"(?:^|\s)\S+-{cups_job_id}\b"
+        found_in_history = False
         for line in res.stdout.splitlines():
             if re.search(target_pattern, line):
-                if "completed" in line.lower():
+                found_in_history = True
+                line_lower = line.lower()
+                if "completed" in line_lower:
                     return "completed"
+                if any(err in line_lower for err in ["failed", "aborted", "canceled", "cancelled", "stopped"]):
+                    return "failed"
                 return "active"
 
-        return "completed"  # If it cleared the active spool without failure
+        # Check currently active queue if not seen in recent history
+        active_res = subprocess.run(["lpstat", "-o"], capture_output=True, text=True, check=False)
+        if active_res.returncode == 0:
+            for line in active_res.stdout.splitlines():
+                if re.search(target_pattern, line):
+                    return "active"
+
+        # If it was recorded in history as cleared without failure, mark completed; otherwise unknown
+        return "completed" if found_in_history else "unknown"
 
     def cancel_cups_job(self, cups_job_id: int, printer_name: Optional[str] = None) -> bool:
         """

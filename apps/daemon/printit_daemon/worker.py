@@ -30,21 +30,27 @@ class DaemonWorker:
         printer_id: str,
         private_key: nacl.public.PrivateKey,
         printer_name: str = "Epson_L380",
+        daemon_token: Optional[str] = None,
         journal: Optional[PrintJournal] = None,
         cups: Optional[CUPSClient] = None
     ):
         self.printer_id = printer_id
         self.private_key = private_key
         self.printer_name = printer_name
+        self.daemon_token = daemon_token
         self.journal = journal or PrintJournal()
         self.cups = cups or CUPSClient(default_printer=printer_name)
 
     def claim_next_job(self, supabase_client: Any) -> Optional[Dict[str, Any]]:
         """
         Atomically leases the oldest pending job for this printer using SKIP LOCKED.
-        The RPC extracts the authenticated printer ID directly from the JWT app_metadata.
+        Supports token-based or JWT-based authentication.
         """
-        res = supabase_client.rpc("rpc_claim_next_job").execute()
+        params = {}
+        if self.daemon_token:
+            params["p_daemon_token"] = self.daemon_token
+            params["p_printer_id"] = self.printer_id
+        res = supabase_client.rpc("rpc_claim_next_job", params).execute()
         if res.data and res.data.get("success"):
             return res.data
         return None
@@ -60,15 +66,16 @@ class DaemonWorker:
         """
         Updates job status enforcing the strict state transition machine on the server.
         """
-        res = supabase_client.rpc(
-            "rpc_update_job_status",
-            {
-                "p_job_id": job_id,
-                "p_new_status": status,
-                "p_error_code": error_code,
-                "p_error_message": error_message,
-            }
-        ).execute()
+        params = {
+            "p_job_id": job_id,
+            "p_status": status,
+            "p_error_code": error_code,
+            "p_error_message": error_message,
+        }
+        if self.daemon_token:
+            params["p_daemon_token"] = self.daemon_token
+            params["p_printer_id"] = self.printer_id
+        res = supabase_client.rpc("rpc_update_job_status", params).execute()
         return bool(res.data and res.data.get("success"))
 
     def report_printer_event(
@@ -98,13 +105,43 @@ class DaemonWorker:
         Emits a heartbeat ping to update last_seen_at and maintain online printer status.
         """
         try:
+            params = {"p_status": status}
+            if self.daemon_token:
+                params["p_daemon_token"] = self.daemon_token
+                params["p_printer_id"] = self.printer_id
             res = supabase_client.rpc(
                 "rpc_heartbeat_printer",
-                {"p_status": status}
+                params
             ).execute()
             return bool(res.data and res.data.get("success"))
         except Exception:
             return False
+
+    def download_job_files(
+        self,
+        supabase_client: Any,
+        manifest_storage_path: str,
+        file_storage_paths: list,
+        bucket_name: Optional[str] = None
+    ) -> tuple[bytes, Dict[int, bytes]]:
+        """
+        Downloads encrypted manifest and files directly from Supabase Storage into RAM.
+        """
+        chosen_bucket = bucket_name or os.environ.get("PRINTIT_STORAGE_BUCKET") or "print-job-vault"
+        try:
+            manifest_bytes = supabase_client.storage.from_(chosen_bucket).download(manifest_storage_path)
+        except Exception:
+            # Fallback to alternate plural/singular bucket name if needed
+            fallback_bucket = "print-jobs-vault" if chosen_bucket == "print-job-vault" else "print-job-vault"
+            manifest_bytes = supabase_client.storage.from_(fallback_bucket).download(manifest_storage_path)
+            chosen_bucket = fallback_bucket
+
+        encrypted_files_map: Dict[int, bytes] = {}
+        for idx, path in enumerate(file_storage_paths):
+            f_bytes = supabase_client.storage.from_(chosen_bucket).download(path)
+            encrypted_files_map[idx] = f_bytes
+
+        return manifest_bytes, encrypted_files_map
 
     def process_job_payload(
         self,
@@ -113,7 +150,8 @@ class DaemonWorker:
         encrypted_manifest_bytes: bytes,
         encrypted_files_map: Dict[int, bytes],
         owner_snapshot_name: str,
-        owner_snapshot_phone: Optional[str] = None
+        owner_snapshot_phone: Optional[str] = None,
+        crypto_job_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Executes end-to-end processing for a single print job:
@@ -126,16 +164,29 @@ class DaemonWorker:
         self.journal.record_received(job_id)
 
         temp_pdf_path = SHM_DIR / f"printit_{job_id}.pdf"
+        aad_job_id = crypto_job_id or job_id
 
         try:
             # 2. Decrypt in RAM
             job_key = unwrap_job_key(wrapped_job_key_base64, self.private_key)
-            manifest = decrypt_manifest(
-                encrypted_manifest_bytes,
-                job_key,
-                job_id,
-                self.printer_id
-            )
+            try:
+                manifest = decrypt_manifest(
+                    encrypted_manifest_bytes,
+                    job_key,
+                    aad_job_id,
+                    self.printer_id
+                )
+            except IntegrityError:
+                if aad_job_id != job_id:
+                    manifest = decrypt_manifest(
+                        encrypted_manifest_bytes,
+                        job_key,
+                        job_id,
+                        self.printer_id
+                    )
+                    aad_job_id = job_id
+                else:
+                    raise
 
             # 3. Decrypt and verify each file
             decrypted_files: Dict[int, bytes] = {}
@@ -148,7 +199,7 @@ class DaemonWorker:
                 plain_data = decrypt_file(
                     enc_data,
                     job_key,
-                    job_id,
+                    aad_job_id,
                     self.printer_id,
                     f_idx,
                     file_entry["sha256Hex"]
@@ -204,3 +255,134 @@ class DaemonWorker:
                     os.unlink(temp_pdf_path)
                 except OSError:
                     pass
+
+    # Alias for backwards compatibility
+    claim_and_process_job = process_job_payload
+
+
+def run_daemon_loop(
+    worker: DaemonWorker,
+    supabase_client: Any,
+    poll_interval: float = 3.0,
+    heartbeat_interval: float = 30.0
+) -> None:
+    """
+    Continuous background daemon worker loop:
+    1. Periodically sends heartbeat pings to maintain online status.
+    2. Polls rpc_claim_next_job with SKIP LOCKED.
+    3. Downloads encrypted payloads from Supabase Storage into RAM.
+    4. Decrypts and spools to CUPS with at-most-once journaling.
+    5. Updates job state to 'printed' or 'failed'.
+    """
+    print(f"[*] PrintIt Daemon active for printer '{worker.printer_name}' (ID: {worker.printer_id})")
+    last_heartbeat = 0.0
+
+    while True:
+        try:
+            # 1. Heartbeat
+            now = time.time()
+            if now - last_heartbeat >= heartbeat_interval:
+                hw_status = worker.cups.get_printer_status(worker.printer_name)
+                daemon_status = "online" if hw_status["is_available"] else "offline"
+                worker.send_heartbeat(supabase_client, status=daemon_status)
+                last_heartbeat = now
+
+            # 2. Claim next job
+            claim_res = worker.claim_next_job(supabase_client)
+            if not claim_res or not claim_res.get("success"):
+                time.sleep(poll_interval)
+                continue
+
+            job_info = claim_res.get("job", {})
+            job_id = job_info.get("id")
+            print(f"[+] Claimed print job {job_id}")
+
+            # 3. Transition to 'printing'
+            worker.update_job_status(supabase_client, job_id, "printing")
+
+            # 4. Download encrypted files into RAM
+            manifest_bytes, encrypted_files = worker.download_job_files(
+                supabase_client,
+                job_info["manifest_storage_path"],
+                job_info["file_storage_paths"]
+            )
+
+            # 5. Extract client crypto job ID from storage path (e.g. jobs/<user_id>/<crypto_job_id>/manifest.enc)
+            crypto_job_id = job_id
+            manifest_path_parts = job_info.get("manifest_storage_path", "").split("/")
+            if len(manifest_path_parts) >= 3 and manifest_path_parts[0] == "jobs":
+                crypto_job_id = manifest_path_parts[2]
+
+            # 6. Process and spool
+            process_res = worker.process_job_payload(
+                job_id=job_id,
+                wrapped_job_key_base64=job_info["wrapped_job_key"],
+                encrypted_manifest_bytes=manifest_bytes,
+                encrypted_files_map=encrypted_files,
+                owner_snapshot_name=job_info.get("owner_snapshot_name", "Anonymous"),
+                owner_snapshot_phone=job_info.get("owner_snapshot_phone"),
+                crypto_job_id=crypto_job_id
+            )
+
+            if process_res.get("success"):
+                print(f"[+] Spooled job {job_id} to CUPS (CUPS Job #{process_res.get('cups_job_id')})")
+                worker.update_job_status(supabase_client, job_id, "printed")
+            else:
+                worker.update_job_status(
+                    supabase_client,
+                    job_id,
+                    "failed",
+                    error_code="PROCESSING_ERROR",
+                    error_message=str(process_res.get("reason", "Unknown error"))
+                )
+
+        except KeyboardInterrupt:
+            print("\nDaemon worker stopped by operator.")
+            break
+        except Exception as e:
+            print(f"[ERROR] Worker error: {e}")
+            time.sleep(poll_interval)
+
+
+if __name__ == "__main__":
+    import json
+    from printit_daemon.setup import DEFAULT_KEY_FILE, DEFAULT_CONFIG_FILE, load_env_file
+
+    if not DEFAULT_CONFIG_FILE.exists() or not DEFAULT_KEY_FILE.exists():
+        print("[ERROR] Printer not configured. Please run setup first:\n  python -m printit_daemon.setup")
+        sys.exit(1)
+
+    load_env_file()
+    supabase_url = os.environ.get("SUPABASE_URL") or os.environ.get("VITE_SUPABASE_URL")
+    if supabase_url:
+        supabase_url = supabase_url.rstrip("/").removesuffix("/rest/v1").rstrip("/")
+    supabase_key = (
+        os.environ.get("SUPABASE_ANON_KEY")
+        or os.environ.get("VITE_SUPABASE_ANON_KEY")
+        or os.environ.get("SUPABASE_PUBLISHABLE_KEY")
+        or os.environ.get("VITE_SUPABASE_PUBLISHABLE_KEY")
+    )
+
+    if not supabase_url or not supabase_key:
+        print("[ERROR] Missing SUPABASE_URL or SUPABASE_ANON_KEY in environment or .env file.")
+        sys.exit(1)
+
+    from supabase import create_client
+    supabase_client = create_client(supabase_url, supabase_key)
+
+    with open(DEFAULT_CONFIG_FILE, "r", encoding="utf-8") as f:
+        config = json.load(f)
+
+    with open(DEFAULT_KEY_FILE, "rb") as f:
+        priv_key_bytes = f.read()
+    sk = nacl.public.PrivateKey(priv_key_bytes)
+
+    worker = DaemonWorker(
+        printer_id=config["printer_id"],
+        private_key=sk,
+        printer_name=config.get("printer_name", "Epson_L380"),
+        daemon_token=config.get("daemon_token"),
+    )
+
+    run_daemon_loop(worker, supabase_client)
+

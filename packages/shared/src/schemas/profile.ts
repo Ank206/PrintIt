@@ -42,6 +42,8 @@ export const onboardingProfileSchema = z.object({
   phone: phoneSchema.transform((val) => (val === '' ? null : val)),
 });
 
+export const userProfileSchema = onboardingProfileSchema;
+
 export const updateProfileSchema = z.object({
   displayName: displayNameSchema.optional(),
   phone: phoneSchema.transform((val) => (val === '' ? null : val)),

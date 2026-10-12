@@ -15,6 +15,7 @@ import { OnboardingScreen } from './components/OnboardingScreen.js';
 import { ToastNotification, ToastItem } from './components/ToastNotification.js';
 import { realtimeService } from './services/realtime.js';
 import { checkPushSupport, requestPushPermission, unsubscribePush } from './services/pushNotifications.js';
+import { fetchPrinters, submitRealPrintJob } from './services/supabaseClient.js';
 
 export const App: React.FC = () => {
   // Theme state: dark / light with localStorage persistence
@@ -104,6 +105,39 @@ export const App: React.FC = () => {
     },
   ]);
   const [activePrinterId, setActivePrinterId] = useState<string>('f81d4fae-7dec-11d0-a765-00a0c91e6bf6');
+
+  // Load real paired printers from Supabase and subscribe to realtime job transitions
+  useEffect(() => {
+    fetchPrinters().then((dbPrinters) => {
+      if (dbPrinters && dbPrinters.length > 0) {
+        const uniquePrinters: JoinedPrinter[] = [];
+        const seenNames = new Set<string>();
+        for (const p of dbPrinters) {
+          if (!seenNames.has(p.name)) {
+            seenNames.add(p.name);
+            uniquePrinters.push({
+              id: p.id,
+              name: p.name,
+              isOnline: p.status === 'online',
+              isOwner: true,
+              fingerprint: p.key_fingerprint,
+              publicKey: p.public_key,
+              status: 'active',
+            });
+          }
+        }
+        setJoinedPrinters(uniquePrinters);
+        if (uniquePrinters.length > 0) {
+          setActivePrinterId(uniquePrinters[0].id);
+        }
+      }
+    });
+
+    const unsubscribeRealtime = realtimeService.subscribeToRealtime();
+    return () => {
+      unsubscribeRealtime?.();
+    };
+  }, []);
 
   // Lifetime print stats
   const [stats, setStats] = useState({
@@ -297,19 +331,115 @@ export const App: React.FC = () => {
     setSuccessMessage(null);
 
     try {
-      const jobId = crypto.randomUUID();
+      let targetPrinter = currentPrinter;
 
-      // Client E2EE encryption simulation
-      const newJob: UIJob = {
-        id: jobId,
-        printerName: currentPrinter.name,
-        status: 'pending',
-        layout: activeTab === 'photos' ? `${currentLayout} (Photos)` : 'Document (PDF)',
-        copies,
-        createdAt: 'Just now',
-      };
+      if (!targetPrinter.publicKey) {
+        const freshPrinters = await fetchPrinters();
+        if (freshPrinters && freshPrinters.length > 0) {
+          const match = freshPrinters.find((p) => p.name === targetPrinter.name) || freshPrinters[0];
+          targetPrinter = {
+            id: match.id,
+            name: match.name,
+            isOnline: match.status === 'online',
+            isOwner: true,
+            fingerprint: match.key_fingerprint,
+            publicKey: match.public_key,
+            status: 'active',
+          };
+        }
+      }
 
-      setJobs((prev) => [newJob, ...prev]);
+      if (targetPrinter.publicKey) {
+        // Collect raw files from photos or document
+        const filesToUpload: { name: string; type: string; data: Uint8Array }[] = [];
+        const slotsToSubmit: any[] = [];
+
+        if (activeTab === 'photos') {
+          for (let i = 0; i < photos.length; i++) {
+            const photo = photos[i];
+            if (photo) {
+              const buf = await photo.arrayBuffer();
+              const fIdx = filesToUpload.length;
+              filesToUpload.push({
+                name: photo.name,
+                type: photo.type,
+                data: new Uint8Array(buf),
+              });
+              slotsToSubmit.push({
+                slotIndex: i,
+                fileIndex: fIdx,
+                fitMode: slotConfigs[i].fitMode,
+                rotation: slotConfigs[i].rotation,
+                scale: slotConfigs[i].scale,
+                offsetX: slotConfigs[i].offsetX,
+                offsetY: slotConfigs[i].offsetY,
+              });
+            }
+          }
+        } else if (documentFile) {
+          const buf = await documentFile.arrayBuffer();
+          filesToUpload.push({
+            name: documentFile.name,
+            type: documentFile.type || 'application/pdf',
+            data: new Uint8Array(buf),
+          });
+          slotsToSubmit.push({
+            slotIndex: 0,
+            fileIndex: 0,
+            fitMode: 'contain',
+            rotation: 0,
+            scale: 1,
+            offsetX: 0,
+            offsetY: 0,
+          });
+        }
+
+        if (filesToUpload.length === 0) {
+          throw new Error('Please select at least one photo or document to print.');
+        }
+
+        const submitRes = await submitRealPrintJob({
+          printerId: targetPrinter.id,
+          printerPublicKey: targetPrinter.publicKey,
+          files: filesToUpload,
+          options: {
+            layout: activeTab === 'photos' ? currentLayout : '1-on-1',
+            copies,
+            color,
+            quality,
+            includeNameStamp,
+          },
+          slots: slotsToSubmit,
+          userProfile,
+        });
+
+        const newJob: UIJob = {
+          id: submitRes.jobId,
+          printerName: targetPrinter.name,
+          status: 'pending',
+          layout: activeTab === 'photos' ? `${currentLayout} (Photos)` : 'Document (PDF)',
+          copies,
+          createdAt: 'Just now',
+        };
+
+        setJobs((prev) => [newJob, ...prev]);
+        setSuccessMessage(`Encrypted job sent to ${targetPrinter.name}!`);
+      } else {
+        // Fallback simulation mode
+        const jobId = crypto.randomUUID();
+        const newJob: UIJob = {
+          id: jobId,
+          printerName: targetPrinter.name,
+          status: 'pending',
+          layout: activeTab === 'photos' ? `${currentLayout} (Photos)` : 'Document (PDF)',
+          copies,
+          createdAt: 'Just now',
+        };
+
+        setJobs((prev) => [newJob, ...prev]);
+        setSuccessMessage(`Print job submitted securely to ${targetPrinter.name}!`);
+        realtimeService.simulateJobLifecycle(jobId, targetPrinter.id);
+      }
 
       // Calculate pages saved via N-on-1 photo layouts
       let saved = 0;
@@ -322,9 +452,7 @@ export const App: React.FC = () => {
         pagesSaved: prev.pagesSaved + Math.max(0, saved),
       }));
 
-      setSuccessMessage(`Print job submitted securely to ${currentPrinter.name}!`);
-
-      // Clean up workspace state upon confirmed print to prevent accidental duplicate submissions
+      // Clean up workspace state upon confirmed print
       setPhotos([null, null, null, null]);
       setPhotoPreviews([null, null, null, null]);
       setSlotConfigs([
@@ -341,11 +469,9 @@ export const App: React.FC = () => {
 
       // Clear success banner after 4.5 seconds
       setTimeout(() => setSuccessMessage(null), 4500);
-
-      // Trigger live Realtime lifecycle transitions (claimed -> printing -> printed)
-      realtimeService.simulateJobLifecycle(jobId, currentPrinter.id);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Print submission error:', err);
+      alert(err?.message || 'Failed to submit print job.');
     } finally {
       setIsSubmitting(false);
     }
@@ -367,6 +493,19 @@ export const App: React.FC = () => {
     };
     setJoinedPrinters((prev) => [...prev, newPrinter]);
     setActivePrinterId(newPrinter.id);
+  };
+
+  const handleRegisterOwnedPrinter = (printer: JoinedPrinter) => {
+    setJoinedPrinters((prev) => {
+      const filtered = prev.filter((p) => p.name !== printer.name);
+      return [printer, ...filtered];
+    });
+    setActivePrinterId(printer.id);
+    addToast({
+      type: 'info',
+      title: 'Printer Paired Successfully',
+      message: `${printer.name} is now linked to your account as an owned printer!`,
+    });
   };
 
   // Auth & Onboarding Handlers
@@ -641,6 +780,7 @@ export const App: React.FC = () => {
         activePrinterId={activePrinterId}
         onSelectPrinter={(id) => setActivePrinterId(id)}
         onAddPrinter={handleAddPrinter}
+        onRegisterOwnedPrinter={handleRegisterOwnedPrinter}
       />
 
       {/* Final Print Confirmation & WYSIWYG Review Modal */}

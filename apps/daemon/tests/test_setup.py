@@ -15,6 +15,8 @@ class TestDaemonSetup(unittest.TestCase):
         self.assertEqual(len(result["user_code"]), 9)  # XXXX-XXXX
         self.assertEqual(len(result["device_code_hash"]), 64)  # 32-byte sha256 hex
         self.assertTrue(len(result["join_code"]) > 20)
+        self.assertEqual(len(result["daemon_token"]), 64)
+        self.assertEqual(len(result["join_code_hash"]), 64)
 
 
 if __name__ == "__main__":

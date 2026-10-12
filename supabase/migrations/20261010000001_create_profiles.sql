@@ -12,19 +12,15 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     
-    -- Case-insensitive uniqueness constraints
-    CONSTRAINT username_case_insensitive_unique UNIQUE (LOWER(username)),
-    CONSTRAINT display_name_case_insensitive_unique UNIQUE (LOWER(display_name)),
-    
     -- Format and length validation constraints
     CONSTRAINT username_format CHECK (username ~ '^[a-zA-Z0-9_]{3,30}$'),
     CONSTRAINT display_name_length CHECK (char_length(trim(display_name)) BETWEEN 2 AND 50),
     CONSTRAINT phone_format CHECK (phone IS NULL OR phone ~ '^\+?[0-9\s\-()]{7,20}$')
 );
 
--- Index for case-insensitive lookup
-CREATE INDEX IF NOT EXISTS idx_profiles_lower_username ON public.profiles (LOWER(username));
-CREATE INDEX IF NOT EXISTS idx_profiles_lower_display_name ON public.profiles (LOWER(display_name));
+-- Case-insensitive unique indexes
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_lower_username ON public.profiles (LOWER(username));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_lower_display_name ON public.profiles (LOWER(display_name));
 
 -- 2. Trigger: update updated_at timestamp automatically
 CREATE OR REPLACE FUNCTION public.handle_updated_at()

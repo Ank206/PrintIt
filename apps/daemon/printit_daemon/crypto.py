@@ -86,6 +86,17 @@ def generate_device_code() -> Tuple[str, str]:
     return secret_hex, hash_hex
 
 
+def compute_join_code_hash(fingerprint: str, secret_part: str) -> str:
+    """
+    Computes deterministic SHA-256 hash for join code verification against PostgreSQL printers.join_code_hash.
+    Matches the TypeScript implementation in @printit/shared.
+    """
+    clean_fp = fingerprint.replace("-", "").upper()[:10]
+    clean_sec = secret_part.replace("-", "").upper()[:12]
+    content = f"{clean_fp}:{clean_sec}".encode("utf-8")
+    return hashlib.sha256(content).hexdigest()
+
+
 def generate_join_code(fingerprint: str) -> Dict[str, str]:
     """
     Generates a 22-character join code:
@@ -103,12 +114,14 @@ def generate_join_code(fingerprint: str) -> Dict[str, str]:
         f"{raw_join_code[0:4]}-{raw_join_code[4:8]}-{raw_join_code[8:12]}-"
         f"{raw_join_code[12:16]}-{raw_join_code[16:20]}-{raw_join_code[20:22]}"
     )
+    join_code_hash = compute_join_code_hash(fingerprint_clean, secret_part)
 
     return {
         "raw": raw_join_code,
         "secret_part": secret_part,
         "fingerprint_part": fingerprint_clean,
         "formatted": formatted,
+        "join_code_hash": join_code_hash,
     }
 
 
