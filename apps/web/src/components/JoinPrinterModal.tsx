@@ -7,6 +7,7 @@ import {
   requestJoinPrinter,
   PairingInfo,
 } from '../services/supabaseClient';
+import { safeRandomUUID } from '../utils/uuid';
 
 export interface JoinedPrinter {
   id: string;
@@ -141,7 +142,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
       // Register new owned printer in UI
       if (pairingInfo) {
         const newPrinter: JoinedPrinter = {
-          id: crypto.randomUUID(),
+          id: safeRandomUUID(),
           name: pairingInfo.printer_name || 'Epson L380',
           isOnline: true,
           isOwner: true,

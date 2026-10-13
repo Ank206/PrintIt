@@ -1,0 +1,12 @@
+{
+  "rules": {
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "Math",
+        "property": "random",
+        "message": "Do not use Math.random. Cryptographic keys and nonces must come from libsodium, and identifiers must use safeRandomUUID()."
+      }
+    ]
+  }
+}

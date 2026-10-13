@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseJoinCode, formatFingerprint, userCodeSchema, joinCodeSchema } from '../src/schemas/joinCode.js';
+import { parseJoinCode, formatFingerprint, userCodeSchema, joinCodeSchema, computeJoinCodeHash } from '../src/schemas/joinCode.js';
 
 describe('Join Code & Pairing Code Parsing', () => {
   const validSecretPart = '7K9M2XP4W6NB'; // 12 chars
@@ -41,5 +41,14 @@ describe('Join Code & Pairing Code Parsing', () => {
     expect(parsed).toBe('K7QM2XPD');
 
     expect(() => userCodeSchema.parse('TOO-SHORT')).to.throw();
+  });
+
+  it('computes deterministic SHA-256 hash without crypto.subtle dependency', async () => {
+    const hash = await computeJoinCodeHash(validFingerprintPart, validSecretPart);
+    expect(hash).toHaveLength(64);
+    // Hash of 'ABCDEF1234:7K9M2XP4W6NB'
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    const hash2 = await computeJoinCodeHash('abcdef1234', '7k9m-2xp4-w6nb');
+    expect(hash2).toBe(hash);
   });
 });

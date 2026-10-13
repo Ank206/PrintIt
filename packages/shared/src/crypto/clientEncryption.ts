@@ -1,6 +1,9 @@
 import sodium from 'libsodium-wrappers';
 import { PrintJobManifest, ManifestPrintOptions, ManifestSlot } from '../types/index.js';
 import { buildManifestAad, buildFileAad, XCHACHA20_NONCE_BYTES } from './constants.js';
+import { computeSha256Hex } from './sha256.js';
+
+export { computeSha256Hex } from './sha256.js';
 
 export interface RawFileToEncrypt {
   fileIndex: number;
@@ -28,15 +31,6 @@ export interface EncryptedJobPayload {
   manifest: PrintJobManifest;
 }
 
-/**
- * Computes standard SHA-256 hex string using native Web Crypto (supported in all browsers & Node).
- */
-export async function computeSha256Hex(data: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', data as any);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
 
 /**
  * Initializes and returns the libsodium library instance.

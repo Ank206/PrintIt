@@ -7,6 +7,7 @@ import {
   ManifestPrintOptions,
   ManifestSlot,
 } from '@printit/shared';
+import { safeRandomUUID } from '../utils/uuid.js';
 
 const RAW_URL = import.meta.env.VITE_SUPABASE_URL || '';
 const SUPABASE_URL = RAW_URL.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
@@ -102,7 +103,7 @@ export async function requestJoinPrinter(joinCode: string): Promise<JoinPrinterR
     return {
       success: true,
       status: 'mock_joined',
-      printer_id: crypto.randomUUID(),
+      printer_id: safeRandomUUID(),
       printer_name: `Joined Printer (${parsed.formatted.slice(0, 4)})`,
       message: 'Demo mode: Added printer to local browser workspace.',
     };
@@ -207,7 +208,7 @@ export async function submitRealPrintJob(params: SubmitJobParams): Promise<{ suc
     throw new Error('Supabase is not configured.');
   }
 
-  const jobId = crypto.randomUUID();
+  const jobId = safeRandomUUID();
   const rawFiles: RawFileToEncrypt[] = params.files.map((f, idx) => ({
     fileIndex: idx,
     originalName: f.name,

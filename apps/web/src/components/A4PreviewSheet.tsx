@@ -429,6 +429,7 @@ export const A4PreviewSheet: React.FC<A4PreviewSheetProps> = ({
             return (
               <div
                 key={slot.slotIndex}
+                data-slot-index={slot.slotIndex}
                 className={`photo-slot ${previewUrl ? 'has-image' : ''} ${isMenuOpen ? 'active-editing' : ''}`}
                 style={{
                   left: `${leftPct}%`,

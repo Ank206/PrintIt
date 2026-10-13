@@ -21,6 +21,7 @@ interface FinalPreviewModalProps {
   phone?: string | null;
   printerName: string;
   isSubmitting: boolean;
+  errorMessage?: string | null;
 }
 
 export const FinalPreviewModal: React.FC<FinalPreviewModalProps> = ({
@@ -40,6 +41,7 @@ export const FinalPreviewModal: React.FC<FinalPreviewModalProps> = ({
   phone,
   printerName,
   isSubmitting,
+  errorMessage,
 }) => {
   if (!isOpen) return null;
 
@@ -139,6 +141,26 @@ export const FinalPreviewModal: React.FC<FinalPreviewModalProps> = ({
             <Shield size={12} />
             <span>Encrypted client-side before submission. Decrypted exclusively in printer RAM.</span>
           </div>
+
+          {/* Visible Submission Error Alert */}
+          {errorMessage && (
+            <div
+              style={{
+                background: 'rgba(239, 68, 68, 0.15)',
+                border: '1px solid rgba(239, 68, 68, 0.4)',
+                borderRadius: '8px',
+                padding: '10px 14px',
+                color: '#fca5a5',
+                fontSize: '0.82rem',
+                lineHeight: 1.4,
+              }}
+            >
+              <strong style={{ display: 'block', color: '#f87171', marginBottom: '2px' }}>
+                Print Submission Failed
+              </strong>
+              {errorMessage}
+            </div>
+          )}
 
           {/* Action Buttons */}
           <div style={{ display: 'flex', gap: '10px', marginTop: '8px' }}>

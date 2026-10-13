@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { computeSha256Hex } from '../crypto/sha256.js';
 
 // Unambiguous base32 alphabet (Crockford base32: 0-9, A-Z excluding I, L, O, U)
 export const CROCKFORD_BASE32_REGEX = /^[0-9A-HJ-KM-NP-TV-Z]+$/;
@@ -92,8 +93,5 @@ export async function computeJoinCodeHash(fingerprint: string, secretPart: strin
   const cleanFp = fingerprint.replace(/[-\s]/g, '').toUpperCase();
   const cleanSec = secretPart.replace(/[-\s]/g, '').toUpperCase();
   const data = new TextEncoder().encode(`${cleanFp}:${cleanSec}`);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(hashBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  return computeSha256Hex(data);
 }

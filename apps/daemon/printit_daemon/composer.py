@@ -76,25 +76,23 @@ def compose_print_page(
             # Counter-clockwise rotation in PIL
             img = img.rotate(-rotation, expand=True)
 
-        # Apply normalized crop if specified
-        crop_x = crop_data.get("x", 0.0)
-        crop_y = crop_data.get("y", 0.0)
-        crop_w = crop_data.get("width", 1.0)
-        crop_h = crop_data.get("height", 1.0)
+        # Apply normalized crop if specified and valid
+        crop_x = float(crop_data.get("x", 0.0))
+        crop_y = float(crop_data.get("y", 0.0))
+        crop_w = float(crop_data.get("width", 1.0))
+        crop_h = float(crop_data.get("height", 1.0))
 
-        img_w, img_h = img.size
-        left = int(crop_x * img_w)
-        top = int(crop_y * img_h)
-        right = int((crop_x + crop_w) * img_w)
-        bottom = int((crop_y + crop_h) * img_h)
+        # Only crop if valid normalized coordinates are supplied, avoiding 1x1 pixel collapse
+        if 0.0 <= crop_x < 1.0 and 0.0 <= crop_y < 1.0 and crop_w > 0.0 and crop_h > 0.0:
+            if crop_x > 0.0 or crop_y > 0.0 or crop_w < 1.0 or crop_h < 1.0:
+                img_w, img_h = img.size
+                left = int(crop_x * img_w)
+                top = int(crop_y * img_h)
+                right = int(min(1.0, crop_x + crop_w) * img_w)
+                bottom = int(min(1.0, crop_y + crop_h) * img_h)
 
-        # Clamp bounds
-        left = max(0, min(left, img_w - 1))
-        top = max(0, min(top, img_h - 1))
-        right = max(left + 1, min(right, img_w))
-        bottom = max(top + 1, min(bottom, img_h))
-
-        img = img.crop((left, top, right, bottom))
+                if right > left and bottom > top:
+                    img = img.crop((left, top, right, bottom))
 
         # Target slot dimensions in pixels
         target_slot_w_px = mm_to_px(slot_rect["width_mm"])

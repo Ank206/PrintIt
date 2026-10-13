@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Image as ImageIcon, FileText, CheckCircle, Loader2 } from 'lucide-react';
-import { LayoutType, PrintQuality } from '@printit/shared';
+import { Image as ImageIcon, FileText, CheckCircle, Loader2, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { LayoutType, PrintQuality, LAYOUT_DEFINITIONS } from '@printit/shared';
+import { bakeSlotImage } from './utils/imageBaker.js';
 import { Header } from './components/Header.js';
 import { A4PreviewSheet, SlotConfig } from './components/A4PreviewSheet.js';
 import { LayoutSelectorBar } from './components/LayoutSelectorBar.js';
@@ -16,12 +17,17 @@ import { ToastNotification, ToastItem } from './components/ToastNotification.js'
 import { realtimeService } from './services/realtime.js';
 import { checkPushSupport, requestPushPermission, unsubscribePush } from './services/pushNotifications.js';
 import { fetchPrinters, submitRealPrintJob } from './services/supabaseClient.js';
+import { safeRandomUUID } from './utils/uuid.js';
 
 export const App: React.FC = () => {
   // Theme state: dark / light with localStorage persistence
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('printit-theme') as 'dark' | 'light') || 'dark';
   });
+
+  // Secure context detection (W3C window.isSecureContext)
+  const isSecure = typeof window !== 'undefined' ? Boolean(window.isSecureContext) : true;
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -167,7 +173,7 @@ export const App: React.FC = () => {
   });
 
   const addToast = (toast: Omit<ToastItem, 'id' | 'timestamp'>) => {
-    const id = crypto.randomUUID();
+    const id = safeRandomUUID();
     const item: ToastItem = { ...toast, id, timestamp: Date.now() };
     setToasts((prev) => [...prev, item]);
     setTimeout(() => {
@@ -320,6 +326,7 @@ export const App: React.FC = () => {
   // Print button click opens Final Preview Screen (retaining state if user backs out)
   const handlePrintClick = () => {
     if (!canPrint || isSubmitting) return;
+    setSubmissionError(null);
     setIsFinalPreviewOpen(true);
   };
 
@@ -329,6 +336,7 @@ export const App: React.FC = () => {
 
     setIsSubmitting(true);
     setSuccessMessage(null);
+    setSubmissionError(null);
 
     try {
       let targetPrinter = currentPrinter;
@@ -355,24 +363,38 @@ export const App: React.FC = () => {
         const slotsToSubmit: any[] = [];
 
         if (activeTab === 'photos') {
+          const layoutDef = LAYOUT_DEFINITIONS[currentLayout];
           for (let i = 0; i < photos.length; i++) {
             const photo = photos[i];
             if (photo) {
-              const buf = await photo.arrayBuffer();
+              const slotDef = layoutDef.slots.find((s) => s.slotIndex === i) || layoutDef.slots[0];
+              const slotEl = document.querySelector<HTMLElement>(`.photo-slot[data-slot-index="${i}"]`);
+              const screenDims = slotEl ? { width: slotEl.clientWidth, height: slotEl.clientHeight } : undefined;
+
+              const bakedBytes = await bakeSlotImage({
+                file: photo,
+                config: slotConfigs[i] || { fitMode: 'cover', rotation: 0, scale: 1, offsetX: 0, offsetY: 0 },
+                slotDimensionsMm: {
+                  widthMm: slotDef.widthMm,
+                  heightMm: slotDef.heightMm,
+                },
+                screenSlotDimensions: screenDims,
+              });
+
               const fIdx = filesToUpload.length;
               filesToUpload.push({
-                name: photo.name,
-                type: photo.type,
-                data: new Uint8Array(buf),
+                name: `slot_${i}_${photo.name.replace(/\.[^/.]+$/, '')}.jpg`,
+                type: 'image/jpeg',
+                data: bakedBytes,
               });
               slotsToSubmit.push({
                 slotIndex: i,
                 fileIndex: fIdx,
-                fitMode: slotConfigs[i].fitMode,
-                rotation: slotConfigs[i].rotation,
-                scale: slotConfigs[i].scale,
-                offsetX: slotConfigs[i].offsetX,
-                offsetY: slotConfigs[i].offsetY,
+                fitMode: 'cover',
+                rotation: 0,
+                scale: 1,
+                offsetX: 0,
+                offsetY: 0,
               });
             }
           }
@@ -426,7 +448,7 @@ export const App: React.FC = () => {
         setSuccessMessage(`Encrypted job sent to ${targetPrinter.name}!`);
       } else {
         // Fallback simulation mode
-        const jobId = crypto.randomUUID();
+        const jobId = safeRandomUUID();
         const newJob: UIJob = {
           id: jobId,
           printerName: targetPrinter.name,
@@ -470,8 +492,15 @@ export const App: React.FC = () => {
       // Clear success banner after 4.5 seconds
       setTimeout(() => setSuccessMessage(null), 4500);
     } catch (err: any) {
-      console.error('Print submission error:', err);
-      alert(err?.message || 'Failed to submit print job.');
+      console.error('[PrintIt Submission Error]:', err);
+      const msg = err?.message || 'Failed to submit print job.';
+      setSubmissionError(msg);
+      addToast({
+        type: 'job',
+        status: 'failed',
+        title: 'Print Submission Failed',
+        message: msg,
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -485,7 +514,7 @@ export const App: React.FC = () => {
 
   const handleAddPrinter = (code: string) => {
     const newPrinter: JoinedPrinter = {
-      id: crypto.randomUUID(),
+      id: safeRandomUUID(),
       name: `Joined Printer (${code.slice(0, 4)})`,
       isOnline: true,
       joinCode: code,
@@ -580,9 +609,49 @@ export const App: React.FC = () => {
     );
   }
 
+  // Production HTTPS Enforcement: Block execution in production when insecure context detected
+  if (import.meta.env.PROD && !isSecure) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '24px', textAlign: 'center', background: '#090d16', color: '#f1f5f9' }}>
+        <ShieldAlert size={56} color="#ef4444" style={{ marginBottom: '16px' }} />
+        <h1 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '8px' }}>Open this app over HTTPS</h1>
+        <p style={{ maxWidth: '420px', color: '#94a3b8', fontSize: '0.9rem', lineHeight: 1.5, marginBottom: '20px' }}>
+          PrintIt requires a secure context (HTTPS) to safeguard end-to-end cryptographic operations, credential handling, and hardware isolation.
+        </p>
+        <div style={{ background: '#1e293b', padding: '12px 18px', borderRadius: '8px', fontSize: '0.8rem', color: '#cbd5e1' }}>
+          Please access via <strong>https://</strong> or <strong>localhost</strong>.
+        </div>
+      </div>
+    );
+  }
+
   // Main Workspace
   return (
     <div className="app-root">
+      {/* Dev-Only Insecure Context Banner */}
+      {!isSecure && (
+        <div
+          style={{
+            background: '#78350f',
+            color: '#fef3c7',
+            padding: '8px 16px',
+            fontSize: '0.78rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            textAlign: 'center',
+            borderBottom: '1px solid #92400e',
+            zIndex: 9999,
+          }}
+        >
+          <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+          <span>
+            <strong>Insecure context:</strong> Some features are unavailable (service worker, push, clipboard, crypto.subtle).
+          </span>
+        </div>
+      )}
+
       <Header
         printerName={currentPrinter.name}
         isOnline={currentPrinter.isOnline}
@@ -801,6 +870,7 @@ export const App: React.FC = () => {
         phone={userProfile.phone}
         printerName={currentPrinter.name}
         isSubmitting={isSubmitting}
+        errorMessage={submissionError}
       />
 
       {/* Live In-App Toast Notifications */}
