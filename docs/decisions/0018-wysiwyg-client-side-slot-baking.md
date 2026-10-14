@@ -68,3 +68,13 @@ We adopt **Option A (WYSIWYG Client-Side Canvas Baking)**:
 
 4. **Cryptographic Integrity:**
    - E2EE is strictly preserved: the baked JPEG blob is encrypted using Libsodium XChaCha20-Poly1305 in browser RAM before upload. Cloud storage only sees ciphertext blobs.
+
+---
+
+## 4. Scope & Tracked Post-v1 Enhancements
+
+- **Current v1 Scope:** WYSIWYG canvas baking applies exclusively to the **Photo Print workflow** (Milestone 5), where touch gestures (pinch-to-zoom, pan, rotate, fit-to-border/center) alter the photo layout inside the A4 sheet.
+- **Documents / PDF Workflow (Tracked Post-v1):** 
+  - In v1, the Documents tab transmits raw vector PDF bytes directly to CUPS to ensure crisp vector typography and native multi-page pagination.
+  - Interactive canvas zoom/crop modifications for PDFs are not baked into the file payload in v1.
+  - **Issue Tracked:** Post-v1 enhancement to introduce interactive PDF page cropping/scaling (e.g. via PDF.js viewport rasterization or PyPDF2/Pygmt vector transform).

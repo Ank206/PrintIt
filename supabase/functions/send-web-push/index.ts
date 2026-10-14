@@ -1,3 +1,4 @@
+/// <reference path="../deno.d.ts" />
 // Supabase Edge Function: send-web-push
 // Dispatches privacy-compliant Web Push notifications to subscribed users
 // Handled by Deno runtime in Supabase Edge Functions
