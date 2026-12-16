@@ -1,6 +1,6 @@
 # Architecture 05: Threat Model & Security Mitigations
 
-*Last updated: 2026-10-10*
+*Last updated: 2026-12-13*
 
 ## Security Matrix: 23 Threat Cases & Mitigations
 
@@ -13,7 +13,7 @@ This matrix directly implements and verifies the security cases defined in Secti
 | 3 | **Files swapped, dropped, or moved between jobs** | High | v1 | Encrypted manifest binds per-file SHA-256 hashes, file count, and ordering. `jobId` + `printerId` enforced as Additional Authenticated Data (AAD) on all blobs. | Negative test: daemon rejects blobs when AAD does not match current `jobId`. |
 | 4 | **Replay of an old job** | Medium | v1 | Local SQLite journal tracks `job_id` with unique constraint. 72-hour server TTL on jobs. Replay attempts discarded. | Test: feed duplicate `job_id` to daemon; verify rejection and no CUPS submission. |
 | 5 | **Impersonating user or display name** | High | v1 | User identity derived strictly from verified JWT (`auth.uid()`). Display name snapshot written by server function, not user payload. Unique case-insensitive names in PostgreSQL. | SQL constraint test + RPC injection test attempting to spoof snapshot. |
-| 6 | **Role escalation** | Critical | v1 | Role claims stored in `app_metadata` managed by Edge Functions. Postgres RLS blocks direct client writes to roles or memberships. | RLS negative tests attempting client-side role updates. |
+| 6 | **Role escalation** | Critical | v1 | Role claims stored in `app_metadata` and `SECURITY DEFINER` RPCs + Postgres RLS block direct client writes to roles or memberships. | RLS negative tests attempting client-side role updates. |
 | 7 | **Fake status updates** | Medium | v1 | DB triggers & functions restrict transitions (`printing`, `printed`, `failed`) exclusively to `role = 'printer'` matching `printer_id`. | Negative test: normal authenticated user attempts to mark job `printed`. |
 | 8 | **Join code guessed or leaked** | High | v1 | Server stores only Argon2id hash of random part. Cloudflare Turnstile bot verification + PostgreSQL attempt counter table (rate limit per IP). Owner can rotate via `--new-code`. | Automated rate-limit test: 5 wrong attempts trigger exponential cooldown. |
 | 9 | **Removed member retains access** | Medium | v1 | Active membership checked atomically at job creation and re-checked by daemon before print submission. Member removal automatically cancels pending jobs. | Integration test: remove member while job is pending; assert job cancels. |

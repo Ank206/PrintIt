@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import nacl.public
+from printit_daemon.crypto import compute_fingerprint
 from printit_daemon.decryptor import unwrap_job_key, decrypt_manifest, decrypt_file
 
 NODE_PATH = os.path.expanduser("~/.nvm/versions/node/v24.21.0/bin/node")
@@ -90,6 +91,27 @@ class TestCrossLanguageCrypto(unittest.TestCase):
 
         decrypted_bytes = decrypt_file(enc_file_bytes, job_key, job_id, printer_id, 0, expected_sha256)
         self.assertEqual(decrypted_bytes.decode("utf-8"), plaintext_text)
+
+    def test_fingerprint_parity_node_and_python(self):
+        sk = nacl.public.PrivateKey.generate()
+        pk_bytes = bytes(sk.public_key)
+        pk_b64 = base64.b64encode(pk_bytes).decode("ascii")
+        py_fp = compute_fingerprint(pk_bytes)
+
+        node_script = f"""
+        import {{ computePublicKeyFingerprintFromBase64 }} from './packages/shared/dist/index.js';
+        const fp = await computePublicKeyFingerprintFromBase64({json.dumps(pk_b64)});
+        console.log(fp);
+        """
+        res = subprocess.run(
+            [NODE_PATH, "--input-type=module", "-e", node_script],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=str(Path(__file__).parent.parent.parent.parent),
+        )
+        self.assertEqual(res.returncode, 0, f"Node script failed: {res.stderr}")
+        self.assertEqual(res.stdout.strip(), py_fp)
 
 
 if __name__ == "__main__":

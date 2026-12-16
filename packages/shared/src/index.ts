@@ -7,6 +7,7 @@ export * from './schemas/jobSubmission.js';
 export * from './layout/dimensions.js';
 export * from './crypto/constants.js';
 export * from './crypto/sha256.js';
+export * from './crypto/fingerprint.js';
 export * from './crypto/clientEncryption.js';
 export * from './schemas/notification.js';
 export * from './utils/uuid.js';

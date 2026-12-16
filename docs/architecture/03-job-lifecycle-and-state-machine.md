@@ -1,6 +1,6 @@
 # Architecture 03: Job Lifecycle & State Machine
 
-*Last updated: 2026-10-10*
+*Last updated: 2026-12-13*
 
 ## 1. State Machine Diagram
 
@@ -34,7 +34,7 @@ stateDiagram-v2
 
 | From State | To State | Triggered By | Conditions & Rules |
 |---|---|---|---|
-| *(none)* | `pending` | User / Edge Function | User is active member of `printer_id`. Manifest & blobs uploaded. |
+| *(none)* | `pending` | User / PostgreSQL RPC | User is active member of `printer_id`. Manifest & blobs uploaded. |
 | `pending` | `claimed` | Printer Daemon | Daemon acquires atomic lease (`lease_expires_at = NOW() + 2m`). |
 | `pending` | `cancelled` | Submitting User | User cancels their own pending job before claim. |
 | `pending` | `expired` | `pg_cron` worker | Job remained unprinted for > 72 hours. |

@@ -4,16 +4,24 @@ import { onboardingProfileSchema } from '@printit/shared';
 
 interface OnboardingScreenProps {
   initialEmail?: string;
-  onComplete: (profile: { displayName: string; username: string; phone: string }) => void;
+  initialDisplayName?: string;
+  initialUsername?: string;
+  initialPhone?: string;
+  onComplete: (profile: { displayName: string; username: string; phone: string }) => Promise<void> | void;
 }
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
-  initialEmail = 'anush@example.com',
+  initialEmail = '',
+  initialDisplayName = '',
+  initialUsername = '',
+  initialPhone = '',
   onComplete,
 }) => {
-  const [displayName, setDisplayName] = useState('Anush Kapoor');
-  const [username, setUsername] = useState('anush_k');
-  const [phone, setPhone] = useState('+91 98765 43210');
+  const [displayName, setDisplayName] = useState(initialDisplayName);
+  const [username, setUsername] = useState(initialUsername);
+  const [phone, setPhone] = useState(initialPhone);
+  const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ displayName?: string; username?: string; phone?: string }>({});
 
   const validate = () => {
@@ -39,14 +47,22 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
     return true;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (validate()) {
-      onComplete({
+    if (!validate()) return;
+
+    setSubmitError(null);
+    setIsSaving(true);
+    try {
+      await onComplete({
         displayName: displayName.trim(),
         username: username.toLowerCase().trim(),
         phone: phone.trim(),
       });
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Could not save profile.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -65,12 +81,11 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
           </div>
           <h1 className="auth-title">Complete Your Profile</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', marginTop: '4px' }}>
-            Signed in as <strong>{initialEmail}</strong>. Set up how your name appears on your account and margin print stamps.
+            Signed in as <strong>{initialEmail || 'your account'}</strong>. Set up how your name appears on approvals and margin print stamps.
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form">
-          {/* Display Name */}
           <div className="form-group">
             <label htmlFor="display-name" className="form-label">
               Full Display Name
@@ -85,12 +100,12 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 setDisplayName(e.target.value);
                 if (errors.displayName) setErrors((prev) => ({ ...prev, displayName: undefined }));
               }}
+              disabled={isSaving}
               required
             />
             {errors.displayName && <span className="form-error-text">{errors.displayName}</span>}
           </div>
 
-          {/* Username */}
           <div className="form-group">
             <label htmlFor="username" className="form-label">
               Unique Username
@@ -104,12 +119,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 type="text"
                 className={`form-input ${errors.username ? 'input-error' : ''}`}
                 style={{ paddingLeft: '28px' }}
-                placeholder="anush_k"
+                placeholder="your_handle"
                 value={username}
                 onChange={(e) => {
                   setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''));
                   if (errors.username) setErrors((prev) => ({ ...prev, username: undefined }));
                 }}
+                disabled={isSaving}
                 required
               />
             </div>
@@ -120,7 +136,6 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             )}
           </div>
 
-          {/* Phone */}
           <div className="form-group">
             <label htmlFor="phone" className="form-label">
               Phone Number (For Print Margin Identification)
@@ -135,15 +150,15 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
                 setPhone(e.target.value);
                 if (errors.phone) setErrors((prev) => ({ ...prev, phone: undefined }));
               }}
+              disabled={isSaving}
             />
             {errors.phone ? (
               <span className="form-error-text">{errors.phone}</span>
             ) : (
-              <span className="form-hint">Used on sheet margin stamps so the printer operator knows who to hand prints to.</span>
+              <span className="form-hint">Optional. Used on sheet margin stamps if enabled.</span>
             )}
           </div>
 
-          {/* Live Preview Stamp Box */}
           <div
             style={{
               background: 'var(--bg-surface-elevated)',
@@ -172,8 +187,10 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({
             </div>
           </div>
 
-          <button type="submit" className="btn-primary" style={{ marginTop: '8px' }}>
-            <span>Save Profile & Start Printing</span>
+          {submitError && <div className="form-error">{submitError}</div>}
+
+          <button type="submit" className="btn-primary" style={{ marginTop: '8px' }} disabled={isSaving}>
+            <span>{isSaving ? 'Saving...' : 'Save Profile & Start Printing'}</span>
             <ArrowRight size={16} />
           </button>
         </form>

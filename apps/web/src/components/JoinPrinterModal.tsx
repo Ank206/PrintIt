@@ -1,13 +1,33 @@
-import React, { useState } from 'react';
-import { X, Printer, CheckCircle, Plus, ShieldCheck, Copy, Check, Radio } from 'lucide-react';
-import { parseJoinCode } from '@printit/shared';
+import React, { useState, useEffect } from 'react';
+import {
+  X,
+  Printer,
+  CheckCircle,
+  Plus,
+  ShieldCheck,
+  ShieldAlert,
+  Copy,
+  Check,
+  Radio,
+  Users,
+  UserCheck,
+  UserX,
+} from 'lucide-react';
+import { parseJoinCode, normalizeCrockford, formatFingerprint } from '@printit/shared';
 import {
   getPairingInfo,
   approvePairing,
   requestJoinPrinter,
+  fetchPrinterMembers,
+  approveMember,
+  rejectMember,
+  removeMember,
+  isSupabaseConfigured,
   PairingInfo,
-} from '../services/supabaseClient';
-import { safeRandomUUID } from '../utils/uuid';
+  PrinterMemberItem,
+} from '../services/supabaseClient.js';
+import { verifyAndPinPrinterKey } from '../utils/keyPinning.js';
+import { safeRandomUUID } from '../utils/uuid.js';
 
 export interface JoinedPrinter {
   id: string;
@@ -18,6 +38,8 @@ export interface JoinedPrinter {
   fingerprint?: string;
   publicKey?: string;
   status: 'active' | 'approved' | 'pending';
+  trustStatus?: 'verified' | 'unpinned' | 'mismatch';
+  trustMessage?: string;
 }
 
 interface JoinPrinterModalProps {
@@ -25,9 +47,11 @@ interface JoinPrinterModalProps {
   onClose: () => void;
   joinedPrinters: JoinedPrinter[];
   activePrinterId: string;
+  currentUserId?: string | null;
   onSelectPrinter: (printerId: string) => void;
-  onAddPrinter: (code: string) => void;
+  onAddPrinter: (code: string, joinedInfo?: { id: string; name: string; publicKey?: string; fingerprint?: string; status: 'active' | 'pending' }) => void;
   onRegisterOwnedPrinter?: (printer: JoinedPrinter) => void;
+  onRefreshPrinters?: () => Promise<void> | void;
 }
 
 export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
@@ -35,13 +59,15 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
   onClose,
   joinedPrinters,
   activePrinterId,
+  currentUserId,
   onSelectPrinter,
   onAddPrinter,
   onRegisterOwnedPrinter,
+  onRefreshPrinters,
 }) => {
   const [activeTab, setActiveTab] = useState<'join' | 'pair'>('join');
 
-  // Join Code Tab State (22 chars)
+  // Join Code Tab State (28 chars)
   const [code, setCode] = useState('');
   const [joinError, setJoinError] = useState<string | null>(null);
   const [joinSuccess, setJoinSuccess] = useState<string | null>(null);
@@ -55,14 +81,32 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
   const [isCheckingPairing, setIsCheckingPairing] = useState(false);
   const [isApprovingPairing, setIsApprovingPairing] = useState(false);
 
-  // Copy join code state
+  // Per-device key verification state (for unpinned new device)
+  const [verifyPrinterId, setVerifyPrinterId] = useState<string | null>(null);
+  const [verifyInput, setVerifyInput] = useState('');
+  const [verifyError, setVerifyError] = useState<string | null>(null);
+
+  // Owner Member Management State
+  const [managedPrinterId, setManagedPrinterId] = useState<string | null>(null);
+  const [members, setMembers] = useState<PrinterMemberItem[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState<string | null>(null);
+
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setVerifyPrinterId(null);
+      setVerifyInput('');
+      setVerifyError(null);
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  // ---------------- Join Code Handlers ----------------
+  // ---------------- Join Code Handlers (28 chars) ----------------
   const handleCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const raw = e.target.value.toUpperCase().replace(/[^A-Z0-9-\s]/g, '');
     setCode(raw);
     setJoinError(null);
     setJoinSuccess(null);
@@ -72,31 +116,111 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
     e.preventDefault();
     const clean = code.trim();
     if (!clean) {
-      setJoinError('Please enter a join code.');
+      setJoinError('Please enter a 28-character join code.');
       return;
     }
 
+    let parsed;
     try {
-      parseJoinCode(clean);
+      parsed = parseJoinCode(clean);
     } catch {
-      setJoinError('Invalid Join Code format. It should be 22 Crockford characters (e.g. 5555-5555-5555-5555-55).');
+      setJoinError(
+        'Invalid Join Code format. Expected 28 Crockford characters (e.g. 7K9M-2XP4-W6NB-VHWK-9YCJ-9ENZ-T5G8).'
+      );
       return;
     }
 
     setIsJoining(true);
     setJoinError(null);
     try {
-      const res = await requestJoinPrinter(clean);
+      const res = await requestJoinPrinter(parsed.formatted);
       if (res.success) {
-        onAddPrinter(clean);
-        setJoinSuccess(res.message || 'Join request processed successfully!');
+        onAddPrinter(parsed.formatted, {
+          id: res.printer_id,
+          name: res.printer_name,
+          publicKey: res.public_key,
+          fingerprint: res.key_fingerprint || parsed.fingerprintPart,
+          status: res.status === 'already_active' || res.status === 'mock_joined' ? 'active' : 'pending',
+        });
+        setJoinSuccess(res.message || 'Join request processed and fingerprint verified!');
         setCode('');
-        setTimeout(() => setJoinSuccess(null), 3500);
+        await onRefreshPrinters?.();
+        setTimeout(() => setJoinSuccess(null), 4500);
       }
     } catch (err: any) {
       setJoinError(err?.message || 'Failed to request printer access.');
     } finally {
       setIsJoining(false);
+    }
+  };
+
+  // ---------------- Per-Device Verification Handler ----------------
+  const handleVerifyDeviceKey = async (printer: JoinedPrinter) => {
+    if (!printer.publicKey) {
+      setVerifyError('Printer public key not loaded yet.');
+      return;
+    }
+
+    const clean = normalizeCrockford(verifyInput);
+    let expectedFp = clean;
+    if (clean.length === 28) {
+      try {
+        expectedFp = parseJoinCode(clean).fingerprintPart;
+      } catch {
+        setVerifyError('Invalid 28-character join code.');
+        return;
+      }
+    } else if (clean.length !== 16) {
+      setVerifyError('Enter the 16-character fingerprint or full 28-character join code.');
+      return;
+    }
+
+    const ok = await verifyAndPinPrinterKey(currentUserId, printer.id, printer.publicKey, expectedFp);
+    if (!ok) {
+      setVerifyError('Fingerprint mismatch! Do not print to this device until verified with the owner.');
+      return;
+    }
+
+    setVerifyPrinterId(null);
+    setVerifyInput('');
+    setVerifyError(null);
+    await onRefreshPrinters?.();
+  };
+
+  // ---------------- Owner Member Management Handlers ----------------
+  const loadMembers = async (printerId: string) => {
+    if (managedPrinterId === printerId) {
+      setManagedPrinterId(null);
+      return;
+    }
+    setManagedPrinterId(printerId);
+    setMembersLoading(true);
+    setMembersError(null);
+    try {
+      const list = await fetchPrinterMembers(printerId);
+      setMembers(list);
+    } catch (err: any) {
+      setMembersError(err?.message || 'Failed to load members.');
+    } finally {
+      setMembersLoading(false);
+    }
+  };
+
+  const handleMemberDecision = async (
+    printerId: string,
+    membershipId: string,
+    action: 'approve' | 'reject' | 'remove'
+  ) => {
+    setMembersError(null);
+    try {
+      if (action === 'approve') await approveMember(membershipId);
+      else if (action === 'reject') await rejectMember(membershipId);
+      else await removeMember(membershipId);
+
+      const refreshed = await fetchPrinterMembers(printerId);
+      setMembers(refreshed);
+    } catch (err: any) {
+      setMembersError(err?.message || 'Action failed.');
     }
   };
 
@@ -111,7 +235,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
 
   const handleCheckPairingCode = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = userCode.replace(/[-\s]/g, '').trim();
+    const clean = normalizeCrockford(userCode);
     if (clean.length !== 8) {
       setPairingError('Pairing code must be exactly 8 characters (e.g. K7QM-2XPD).');
       return;
@@ -130,7 +254,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
   };
 
   const handleApproveDevice = async () => {
-    const clean = userCode.replace(/[-\s]/g, '').trim();
+    const clean = normalizeCrockford(userCode);
     setIsApprovingPairing(true);
     setPairingError(null);
     try {
@@ -139,7 +263,6 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
         'Pairing approved on web! Switch to your terminal and press [y] to complete confirmation.'
       );
 
-      // Register new owned printer in UI
       if (pairingInfo) {
         const newPrinter: JoinedPrinter = {
           id: safeRandomUUID(),
@@ -160,14 +283,14 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
 
   const handleCopyCode = (id: string, text?: string) => {
     if (!text) return;
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2500);
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal-card" style={{ maxWidth: '500px' }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Printer size={18} color="var(--accent-blue)" />
@@ -187,6 +310,11 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               {joinedPrinters.map((printer) => {
                 const isActive = printer.id === activePrinterId;
+                const needsDeviceVerify =
+                  isSupabaseConfigured &&
+                  printer.publicKey &&
+                  (printer.trustStatus === 'unpinned' || printer.trustStatus === 'mismatch');
+
                 return (
                   <div
                     key={printer.id}
@@ -194,10 +322,15 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '6px',
+                      gap: '8px',
                       padding: '10px 14px',
                       background: isActive ? 'rgba(59, 130, 246, 0.08)' : 'var(--bg-surface-elevated)',
-                      border: isActive ? '1.5px solid var(--accent-blue)' : '1px solid var(--border-subtle)',
+                      border:
+                        printer.trustStatus === 'mismatch'
+                          ? '1.5px solid var(--accent-rose)'
+                          : isActive
+                          ? '1.5px solid var(--accent-blue)'
+                          : '1px solid var(--border-subtle)',
                       borderRadius: 'var(--radius-md)',
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
@@ -207,7 +340,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         <div className={`status-dot ${printer.isOnline ? '' : 'offline'}`} />
                         <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                             <span style={{ fontWeight: 600, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
                               {printer.name}
                             </span>
@@ -225,36 +358,223 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                                 Owner
                               </span>
                             )}
+                            {printer.trustStatus === 'verified' && (
+                              <span
+                                style={{
+                                  fontSize: '0.65rem',
+                                  background: 'rgba(59, 130, 246, 0.15)',
+                                  color: 'var(--accent-blue)',
+                                  padding: '1px 6px',
+                                  borderRadius: 'var(--radius-full)',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Key Pinned
+                              </span>
+                            )}
                           </div>
                           <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                            {printer.isOnline ? 'Ready for printing' : 'Offline / Idle'}
+                            {printer.status === 'pending'
+                              ? 'Pending owner approval'
+                              : printer.isOnline
+                              ? 'Ready for printing'
+                              : 'Offline / Idle'}
                           </span>
                         </div>
                       </div>
 
-                      {isActive ? (
-                        <span
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            color: 'var(--accent-blue)',
-                            fontSize: '0.8rem',
-                            fontWeight: 700,
-                          }}
-                        >
-                          <CheckCircle size={14} /> Active
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                        >
-                          Select
-                        </button>
-                      )}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {printer.isOwner && isSupabaseConfigured && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              loadMembers(printer.id);
+                            }}
+                            style={{ padding: '4px 8px', fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: '4px' }}
+                            title="Manage pending & active printer members"
+                          >
+                            <Users size={12} />
+                            <span>Members</span>
+                          </button>
+                        )}
+                        {isActive ? (
+                          <span
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              color: 'var(--accent-blue)',
+                              fontSize: '0.8rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <CheckCircle size={14} /> Active
+                          </span>
+                        ) : (
+                          <button type="button" className="btn-ghost" style={{ padding: '4px 8px', fontSize: '0.75rem' }}>
+                            Select
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Per-Device Key Pinning Warning & Verification */}
+                    {needsDeviceVerify && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          padding: '8px 10px',
+                          background: 'rgba(245, 158, 11, 0.1)',
+                          border: '1px solid rgba(245, 158, 11, 0.35)',
+                          borderRadius: 'var(--radius-sm)',
+                          fontSize: '0.75rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--accent-amber)', fontWeight: 600 }}>
+                            <ShieldAlert size={14} />
+                            {printer.trustStatus === 'mismatch'
+                              ? 'Key mismatch detected!'
+                              : 'New device: verify fingerprint before printing'}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => {
+                              setVerifyPrinterId(verifyPrinterId === printer.id ? null : printer.id);
+                              setVerifyError(null);
+                              setVerifyInput('');
+                            }}
+                            style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                          >
+                            Verify Key
+                          </button>
+                        </div>
+
+                        {verifyPrinterId === printer.id && (
+                          <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            <div style={{ display: 'flex', gap: '6px' }}>
+                              <input
+                                type="text"
+                                className="form-input"
+                                style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', padding: '6px 8px' }}
+                                placeholder="28-char join code or 16-char fingerprint"
+                                value={verifyInput}
+                                onChange={(e) => setVerifyInput(e.target.value)}
+                              />
+                              <button
+                                type="button"
+                                className="btn-primary"
+                                onClick={() => handleVerifyDeviceKey(printer)}
+                                style={{ padding: '0 12px', fontSize: '0.75rem', whiteSpace: 'nowrap' }}
+                              >
+                                Pin Key
+                              </button>
+                            </div>
+                            {printer.fingerprint && (
+                              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                Server reports fingerprint: <code>{formatFingerprint(printer.fingerprint)}</code>
+                              </span>
+                            )}
+                            {verifyError && <span className="form-error-text">{verifyError}</span>}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Owner Member Management Drawer */}
+                    {managedPrinterId === printer.id && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          padding: '10px',
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: 'var(--radius-sm)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                          Member Approvals & Access
+                        </span>
+                        {membersLoading ? (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Loading members...</span>
+                        ) : membersError ? (
+                          <span className="form-error-text">{membersError}</span>
+                        ) : members.length === 0 ? (
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                            No pending requests or active members yet.
+                          </span>
+                        ) : (
+                          members.map((m) => (
+                            <div
+                              key={m.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '8px',
+                                fontSize: '0.76rem',
+                                padding: '6px 8px',
+                                background: 'var(--bg-surface-elevated)',
+                                borderRadius: 'var(--radius-sm)',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontWeight: 600 }}>
+                                  {m.display_name}{' '}
+                                  <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>@{m.username}</span>
+                                </div>
+                                <span
+                                  style={{
+                                    fontSize: '0.68rem',
+                                    color: m.status === 'pending_approval' ? 'var(--accent-amber)' : 'var(--accent-emerald)',
+                                    fontWeight: 600,
+                                  }}
+                                >
+                                  {m.status === 'pending_approval' ? 'Pending approval' : 'Active member'}
+                                </span>
+                              </div>
+                              <div style={{ display: 'flex', gap: '4px' }}>
+                                {m.status === 'pending_approval' ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="btn-primary"
+                                      onClick={() => handleMemberDecision(printer.id, m.id, 'approve')}
+                                      style={{ padding: '4px 8px', fontSize: '0.7rem', display: 'flex', alignItems: 'center', gap: '3px' }}
+                                    >
+                                      <UserCheck size={12} /> Approve
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn-ghost"
+                                      onClick={() => handleMemberDecision(printer.id, m.id, 'reject')}
+                                      style={{ padding: '4px 8px', fontSize: '0.7rem', color: 'var(--accent-rose)' }}
+                                    >
+                                      <UserX size={12} /> Reject
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn-ghost"
+                                    onClick={() => handleMemberDecision(printer.id, m.id, 'remove')}
+                                    style={{ padding: '4px 8px', fontSize: '0.7rem', color: 'var(--accent-rose)' }}
+                                  >
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
 
                     {/* Owner Join Code Share Bar */}
                     {printer.isOwner && printer.joinCode && (
@@ -267,7 +587,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                           padding: '6px 10px',
                           background: 'rgba(0, 0, 0, 0.03)',
                           borderRadius: 'var(--radius-sm)',
-                          fontSize: '0.74rem',
+                          fontSize: '0.72rem',
                           marginTop: '2px',
                         }}
                       >
@@ -292,12 +612,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
           </div>
 
           {/* Action Tabs: Join vs Pair */}
-          <div
-            style={{
-              borderTop: '1px solid var(--border-subtle)',
-              paddingTop: '14px',
-            }}
-          >
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: '14px' }}>
             <div
               style={{
                 display: 'grid',
@@ -322,7 +637,6 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                   background: activeTab === 'join' ? 'var(--bg-surface)' : 'transparent',
                   color: activeTab === 'join' ? 'var(--text-primary)' : 'var(--text-muted)',
                   boxShadow: activeTab === 'join' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.2s ease',
                 }}
               >
                 Join with Code
@@ -340,7 +654,6 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                   background: activeTab === 'pair' ? 'var(--bg-surface)' : 'transparent',
                   color: activeTab === 'pair' ? 'var(--accent-blue)' : 'var(--text-muted)',
                   boxShadow: activeTab === 'pair' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                  transition: 'all 0.2s ease',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -352,11 +665,10 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
               </button>
             </div>
 
-            {/* TAB 1: JOIN WITH 22-CHAR JOIN CODE */}
             {activeTab === 'join' && (
               <div>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
-                  Enter the 22-character join code provided by the printer owner to request print access.
+                  Enter the 28-character join code provided by the printer owner. Your browser verifies the 16-char key fingerprint locally.
                 </p>
 
                 <form onSubmit={handleJoin} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -364,8 +676,8 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                     <input
                       type="text"
                       className="form-input"
-                      style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem' }}
-                      placeholder="e.g. 5555-5555-5555-5555-55"
+                      style={{ fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}
+                      placeholder="7K9M-2XP4-W6NB-VHWK-9YCJ-9ENZ-T5G8"
                       value={code}
                       onChange={handleCodeChange}
                       disabled={isJoining}
@@ -392,7 +704,6 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
               </div>
             )}
 
-            {/* TAB 2: PAIR DEVICE (OWNER RFC 8628) */}
             {activeTab === 'pair' && (
               <div>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '10px' }}>
@@ -421,7 +732,6 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                     </button>
                   </div>
 
-                  {/* Device Info Card upon code match */}
                   {pairingInfo && (
                     <div
                       style={{
@@ -459,7 +769,7 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                           borderRadius: 'var(--radius-sm)',
                         }}
                       >
-                        Verify this 10-character fingerprint matches the one displayed in your terminal before approving.
+                        Verify this 16-character fingerprint matches your terminal before approving.
                       </div>
 
                       <button

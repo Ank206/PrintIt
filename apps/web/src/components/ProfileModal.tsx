@@ -10,7 +10,6 @@ import {
   FileCheck,
   Edit2,
   Check,
-  Bell,
   Settings,
 } from 'lucide-react';
 import { JoinedPrinter } from './JoinPrinterModal.js';
@@ -33,8 +32,6 @@ interface ProfileModalProps {
     totalPrinted: number;
     pagesSaved: number;
   };
-  isPushEnabled: boolean;
-  onTogglePush: (enabled: boolean) => void;
   onNavigateScreen?: (screen: 'main' | 'auth' | 'onboarding') => void;
 }
 
@@ -49,8 +46,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   theme,
   onToggleTheme,
   stats,
-  isPushEnabled,
-  onTogglePush,
   onNavigateScreen,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
@@ -308,38 +303,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Switch / Join →</span>
             </button>
-
-            {/* Push Notifications Toggle Switch */}
-            <div className="menu-action-row">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <Bell
-                  size={16}
-                  color={isPushEnabled ? 'var(--accent-emerald)' : 'var(--text-muted)'}
-                />
-                <div>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-primary)' }}>
-                    Push Notifications
-                  </div>
-                  <div
-                    style={{
-                      fontSize: '0.72rem',
-                      color: isPushEnabled ? 'var(--accent-emerald)' : 'var(--text-muted)',
-                      fontWeight: isPushEnabled ? 600 : 400,
-                    }}
-                  >
-                    {isPushEnabled ? 'Active (Alerts enabled)' : 'Disabled'}
-                  </div>
-                </div>
-              </div>
-              <label className="toggle-switch">
-                <input
-                  type="checkbox"
-                  checked={isPushEnabled}
-                  onChange={(e) => onTogglePush(e.target.checked)}
-                />
-                <span className="toggle-slider" />
-              </label>
-            </div>
 
             {/* Dark Mode Toggle Switch */}
             <div className="menu-action-row">

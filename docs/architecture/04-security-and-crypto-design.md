@@ -1,6 +1,6 @@
 # Architecture 04: Security & Cryptography Design
 
-*Last updated: 2026-10-10*
+*Last updated: 2026-12-13*
 
 ## 1. Cryptographic Primitive Selection
 
@@ -10,7 +10,7 @@
 | Symmetric File & Manifest Encryption | **XChaCha20-Poly1305-IETF** (24-byte random nonce, 16-byte Poly1305 MAC) | `crypto_aead_xchacha20poly1305_ietf` |
 | Key Fingerprint Generation | **BLAKE2b** truncated to 10 characters (Crockford base32) | Formatted as `XXXX-XXXX-XX` |
 | Plaintext Integrity Verification | **SHA-256** | Web Crypto / Python `hashlib.sha256` |
-| Join Code Server Hash | **Argon2id** (memory: 64MB, iterations: 3) | Deno Edge Function / Postgres crypto extension |
+| Join Code Server Hash | **SHA-256** (`SHA256(fingerprint + ":" + secret)`) | Client (`@printit/shared`) + PostgreSQL (`pgcrypto` / native `sha256`), per [DDR 0015](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0015-pairing-bridge-and-daemon-identity.md) |
 
 ---
 

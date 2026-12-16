@@ -35,7 +35,7 @@ In Milestones 1 through 6, PrintIt's core end-to-end encryption pipeline, web cl
 ### B. Storage Purge Safety Net
 - A database trigger on `print_jobs` detects transitions to terminal states (`printed`, `cancelled`, `expired`).
 - On transition, an entry is added to `storage_cleanup_queue` with the `manifest_storage_path` and `file_storage_paths`.
-- An automated worker or Edge Function processes `storage_cleanup_queue` to delete objects from Supabase Storage and mark them purged.
+- A storage reconciliation worker or privileged Storage cleanup job processes `storage_cleanup_queue` to delete objects from Supabase Storage and mark them purged (Deno Edge Functions are not used per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
 
 ### C. Join Code Rate Limiting & Bot Mitigation
 - A dedicated tracking table `join_code_attempts` logs attempts by user ID and IP address.

@@ -5,6 +5,7 @@ composes A4 layout, prints via CUPS, updates status, and wipes temp files.
 """
 
 import os
+import sys
 import io
 import time
 from pathlib import Path
@@ -14,6 +15,11 @@ import nacl.public
 from printit_daemon.journal import PrintJournal
 from printit_daemon.cups_client import CUPSClient
 from printit_daemon.composer import compose_print_page
+from printit_daemon.edge_client import (
+    download_signed_url,
+    invoke_edge_function,
+    resolve_supabase_credentials,
+)
 from printit_daemon.decryptor import (
     unwrap_job_key,
     decrypt_manifest,
@@ -32,7 +38,9 @@ class DaemonWorker:
         printer_name: str = "Epson_L380",
         daemon_token: Optional[str] = None,
         journal: Optional[PrintJournal] = None,
-        cups: Optional[CUPSClient] = None
+        cups: Optional[CUPSClient] = None,
+        supabase_url: Optional[str] = None,
+        supabase_key: Optional[str] = None,
     ):
         self.printer_id = printer_id
         self.private_key = private_key
@@ -40,6 +48,8 @@ class DaemonWorker:
         self.daemon_token = daemon_token
         self.journal = journal or PrintJournal()
         self.cups = cups or CUPSClient(default_printer=printer_name)
+        self.supabase_url = supabase_url
+        self.supabase_key = supabase_key
 
     def claim_next_job(self, supabase_client: Any) -> Optional[Dict[str, Any]]:
         """
@@ -122,26 +132,81 @@ class DaemonWorker:
         supabase_client: Any,
         manifest_storage_path: str,
         file_storage_paths: list,
-        bucket_name: Optional[str] = None
+        bucket_name: Optional[str] = None,
+        job_id: Optional[str] = None,
     ) -> tuple[bytes, Dict[int, bytes]]:
         """
-        Downloads encrypted manifest and files directly from Supabase Storage into RAM.
+        Downloads encrypted manifest and files directly into RAM.
+        Prefers short-lived signed URLs from the daemon-job-blobs Edge Function broker
+        so the print-job-vault bucket can remain completely private.
         """
+        url = self.supabase_url
+        key = self.supabase_key
+        if not url or not key:
+            url, key = resolve_supabase_credentials(supabase_client)
+
+        if job_id and self.daemon_token and url and key:
+            signed_res = invoke_edge_function(
+                url,
+                key,
+                "daemon-job-blobs",
+                {
+                    "printer_id": self.printer_id,
+                    "daemon_token": self.daemon_token,
+                    "job_id": job_id,
+                    "action": "sign_download",
+                },
+            )
+            manifest_url = signed_res.get("manifest_url")
+            file_urls = signed_res.get("file_urls", [])
+            if not manifest_url:
+                raise RuntimeError("Blob broker did not return a signed manifest URL.")
+
+            manifest_bytes = download_signed_url(manifest_url)
+            encrypted_files_map: Dict[int, bytes] = {}
+            for idx, f_url in enumerate(file_urls):
+                encrypted_files_map[idx] = download_signed_url(f_url)
+            return manifest_bytes, encrypted_files_map
+
+        # Legacy fallback for mocked/in-memory unit test clients without broker
         chosen_bucket = bucket_name or os.environ.get("PRINTIT_STORAGE_BUCKET") or "print-job-vault"
         try:
             manifest_bytes = supabase_client.storage.from_(chosen_bucket).download(manifest_storage_path)
         except Exception:
-            # Fallback to alternate plural/singular bucket name if needed
             fallback_bucket = "print-jobs-vault" if chosen_bucket == "print-job-vault" else "print-job-vault"
             manifest_bytes = supabase_client.storage.from_(fallback_bucket).download(manifest_storage_path)
             chosen_bucket = fallback_bucket
 
-        encrypted_files_map: Dict[int, bytes] = {}
+        encrypted_files_map = {}
         for idx, path in enumerate(file_storage_paths):
             f_bytes = supabase_client.storage.from_(chosen_bucket).download(path)
             encrypted_files_map[idx] = f_bytes
 
         return manifest_bytes, encrypted_files_map
+
+    def purge_job_blobs(self, supabase_client: Any, job_id: str) -> bool:
+        """Requests immediate deletion of encrypted blobs for a terminal job via daemon-job-blobs."""
+        url = self.supabase_url
+        key = self.supabase_key
+        if not url or not key:
+            url, key = resolve_supabase_credentials(supabase_client)
+        if not (self.daemon_token and url and key):
+            return False
+        try:
+            res = invoke_edge_function(
+                url,
+                key,
+                "daemon-job-blobs",
+                {
+                    "printer_id": self.printer_id,
+                    "daemon_token": self.daemon_token,
+                    "job_id": job_id,
+                    "action": "purge",
+                },
+            )
+            return bool(res.get("success"))
+        except Exception:
+            return False
 
     def process_job_payload(
         self,
@@ -300,41 +365,55 @@ def run_daemon_loop(
             # 3. Transition to 'printing'
             worker.update_job_status(supabase_client, job_id, "printing")
 
-            # 4. Download encrypted files into RAM
-            manifest_bytes, encrypted_files = worker.download_job_files(
-                supabase_client,
-                job_info["manifest_storage_path"],
-                job_info["file_storage_paths"]
-            )
+            try:
+                # 4. Download encrypted files into RAM via signed-URL broker
+                manifest_bytes, encrypted_files = worker.download_job_files(
+                    supabase_client,
+                    job_info["manifest_storage_path"],
+                    job_info["file_storage_paths"],
+                    job_id=job_id,
+                )
 
-            # 5. Extract client crypto job ID from storage path (e.g. jobs/<user_id>/<crypto_job_id>/manifest.enc)
-            crypto_job_id = job_id
-            manifest_path_parts = job_info.get("manifest_storage_path", "").split("/")
-            if len(manifest_path_parts) >= 3 and manifest_path_parts[0] == "jobs":
-                crypto_job_id = manifest_path_parts[2]
+                # 5. Extract client crypto job ID from storage path (e.g. jobs/<user_id>/<crypto_job_id>/manifest.enc)
+                crypto_job_id = job_id
+                manifest_path_parts = job_info.get("manifest_storage_path", "").split("/")
+                if len(manifest_path_parts) >= 3 and manifest_path_parts[0] == "jobs":
+                    crypto_job_id = manifest_path_parts[2]
 
-            # 6. Process and spool
-            process_res = worker.process_job_payload(
-                job_id=job_id,
-                wrapped_job_key_base64=job_info["wrapped_job_key"],
-                encrypted_manifest_bytes=manifest_bytes,
-                encrypted_files_map=encrypted_files,
-                owner_snapshot_name=job_info.get("owner_snapshot_name", "Anonymous"),
-                owner_snapshot_phone=job_info.get("owner_snapshot_phone"),
-                crypto_job_id=crypto_job_id
-            )
+                # 6. Process and spool
+                process_res = worker.process_job_payload(
+                    job_id=job_id,
+                    wrapped_job_key_base64=job_info["wrapped_job_key"],
+                    encrypted_manifest_bytes=manifest_bytes,
+                    encrypted_files_map=encrypted_files,
+                    owner_snapshot_name=job_info.get("owner_snapshot_name", "Anonymous"),
+                    owner_snapshot_phone=job_info.get("owner_snapshot_phone"),
+                    crypto_job_id=crypto_job_id
+                )
 
-            if process_res.get("success"):
-                print(f"[+] Spooled job {job_id} to CUPS (CUPS Job #{process_res.get('cups_job_id')})")
-                worker.update_job_status(supabase_client, job_id, "printed")
-            else:
+                if process_res.get("success"):
+                    print(f"[+] Spooled job {job_id} to CUPS (CUPS Job #{process_res.get('cups_job_id')})")
+                    worker.update_job_status(supabase_client, job_id, "printed")
+                    worker.purge_job_blobs(supabase_client, job_id)
+                else:
+                    worker.update_job_status(
+                        supabase_client,
+                        job_id,
+                        "failed",
+                        error_code="PROCESSING_ERROR",
+                        error_message=str(process_res.get("reason", "Unknown error"))
+                    )
+                    worker.purge_job_blobs(supabase_client, job_id)
+            except Exception as job_err:
+                print(f"[ERROR] Job {job_id} failed: {job_err}")
                 worker.update_job_status(
                     supabase_client,
                     job_id,
                     "failed",
-                    error_code="PROCESSING_ERROR",
-                    error_message=str(process_res.get("reason", "Unknown error"))
+                    error_code="INTEGRITY_OR_SPOOL_ERROR",
+                    error_message=str(job_err)[:500],
                 )
+                worker.purge_job_blobs(supabase_client, job_id)
 
         except KeyboardInterrupt:
             print("\nDaemon worker stopped by operator.")
@@ -382,6 +461,8 @@ if __name__ == "__main__":
         private_key=sk,
         printer_name=config.get("printer_name", "Epson_L380"),
         daemon_token=config.get("daemon_token"),
+        supabase_url=supabase_url,
+        supabase_key=supabase_key,
     )
 
     run_daemon_loop(worker, supabase_client)

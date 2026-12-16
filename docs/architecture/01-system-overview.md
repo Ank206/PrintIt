@@ -1,6 +1,6 @@
 # Architecture 01: System Overview & Data Flow
 
-*Last updated: 2026-10-10*
+*Last updated: 2026-12-13*
 
 ## 1. Actors and Roles
 - **User:** Authenticates via Supabase Auth (Email/Google), joins printers via join codes, customizes photo layouts with interactive preview, encrypts files client-side, and submits print jobs.
@@ -21,9 +21,8 @@ graph TB
     subgraph "Cloud Infrastructure (Supabase & Cloudflare)"
         CF["Cloudflare Pages (Static Hosting)"]
         Auth["Supabase Auth"]
-        DB[("PostgreSQL DB<br/>(Tables, RLS, pg_cron)")]
+        DB[("PostgreSQL DB<br/>(Tables, RLS, RPCs, pg_cron)")]
         Storage[("Supabase Storage<br/>(Encrypted Blobs Only)")]
-        EdgeFn["Edge Functions<br/>(Pairing, Join Code, Jobs)"]
         Realtime["Supabase Realtime<br/>(WebSockets)"]
     end
 
@@ -38,13 +37,12 @@ graph TB
 
     UI --> CF
     UI --> Auth
-    UI --> EdgeFn
     UI --> DB
     UI --> Storage
     CryptoClient -.-> UI
 
     Daemon --> Realtime
-    Daemon --> EdgeFn
+    Daemon --> DB
     Daemon --> Storage
     Daemon --> Journal
     Daemon --> CryptoDaemon
@@ -61,8 +59,7 @@ graph TB
 sequenceDiagram
     autonumber
     actor User as User Browser
-    participant Edge as Edge Function
-    participant DB as Postgres DB
+    participant DB as Postgres DB (RPCs)
     participant Store as Cloud Storage
     participant Daemon as Linux Daemon
     participant CUPS as CUPS / Printer
@@ -72,13 +69,12 @@ sequenceDiagram
     User->>User: Encrypt files with XChaCha20-Poly1305 (AAD = jobId + printerId)
     User->>User: Wrap Job Key with Printer Public Key (crypto_box_seal)
     User->>Store: Upload encrypted blobs
-    User->>Edge: create_job(wrappedKey, manifestBlob, encryptedFileRefs)
-    Edge->>DB: Insert job record (status: 'pending', name snapshot)
+    User->>DB: rpc_submit_print_job(wrappedKey, manifestPath, encryptedFileRefs)
     DB-->>Daemon: Realtime notification: new pending job
 
     Note over Daemon, CUPS: Claim & Print Phase
-    Daemon->>Edge: claim_job(jobId) (Atomic SQL lease)
-    Edge-->>Daemon: Lease granted (status: 'claimed')
+    Daemon->>DB: rpc_claim_next_job(p_daemon_token, p_printer_id) (Atomic SQL lease)
+    DB-->>Daemon: Lease granted (status: 'claimed')
     Daemon->>Store: Download encrypted blobs to /dev/shm
     Daemon->>Daemon: Unwrap Job Key via local private key
     Daemon->>Daemon: Decrypt & verify manifest hashes & AAD
@@ -86,13 +82,13 @@ sequenceDiagram
     Daemon->>Daemon: Journal state: 'submitting' (SQLite WAL)
     Daemon->>CUPS: lp -d Epson_L380 -t jobId file.pdf
     Daemon->>Daemon: Journal state: 'submitted' (CUPS ID recorded)
-    Daemon->>Edge: update_job_status('printing')
+    Daemon->>DB: rpc_update_job_status('printing')
 
     Note over Daemon, Store: Completion & Purge
     CUPS-->>Daemon: Job printed successfully
-    Daemon->>Edge: update_job_status('printed')
+    Daemon->>DB: rpc_update_job_status('printed')
     Daemon->>Daemon: Wipe /dev/shm temp files
-    Edge->>Store: Delete encrypted blobs immediately
+    DB->>DB: Trigger stages paths in storage_cleanup_queue
     DB-->>User: Realtime notification: 'printed'
 ```
 

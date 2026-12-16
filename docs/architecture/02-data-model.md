@@ -1,6 +1,6 @@
 # Architecture 02: PostgreSQL Data Model & Security Schema
 
-*Last updated: 2026-10-10*
+*Last updated: 2026-12-13*
 
 ## 1. Relational Entity Overview
 
@@ -141,7 +141,7 @@ CREATE INDEX idx_jobs_lease_expiry ON public.print_jobs (status, lease_expires_a
 ## 3. RLS and Security Access Control Strategy
 
 1. **Direct client table mutations restricted:**
-   - Clients CANNOT directly insert into `print_jobs`. Jobs must be created through the `submit_print_job()` database/Edge function which validates active membership and creates the immutable user snapshots.
+   - Clients CANNOT directly insert into `print_jobs`. Jobs must be created through the `rpc_submit_print_job()` PostgreSQL `SECURITY DEFINER` function which validates active membership and creates the immutable user snapshots.
    - Clients CANNOT update `status`, `lease_expires_at`, or `claimed_at` on `print_jobs`.
    - Clients can only update `status = 'cancelled'` on their own jobs IF current status is `pending`.
 
@@ -153,4 +153,4 @@ CREATE INDEX idx_jobs_lease_expiry ON public.print_jobs (status, lease_expires_a
    - Bucket: `print-blobs` (Private).
    - INSERT: Authenticated users can upload encrypted blobs with path prefix `jobs/{job_id}/` only for their own active job session.
    - SELECT: Only the authorized target daemon or submitting user can download.
-   - DELETE: Strictly reserved for backend Edge Functions / service role cleanup.
+   - DELETE: Strictly reserved for backend cleanup / service role or storage reconciliation.

@@ -11,24 +11,24 @@ import {
 
 describe('Milestone 7 Threat Matrix Security Verification (Shared Package)', () => {
   describe('Threat Case 1 & 8: Join Code & Fingerprint Validation', () => {
-    it('accepts valid 22-char join codes and correctly splits random part and fingerprint', () => {
-      const code = 'CTNT-ND9F-6T90-RV5C-HK3C-CS';
+    it('accepts valid 28-char join codes and correctly splits random part and 16-char fingerprint', () => {
+      const code = 'CTNT-ND9F-6T90-VHWK-9YCJ-9ENZ-T5G8';
       const parsed = parseJoinCode(code);
       expect(parsed).not.toBeNull();
       expect(parsed?.randomPart.length).toBe(12);
-      expect(parsed?.fingerprint.length).toBe(10);
+      expect(parsed?.fingerprint.length).toBe(16);
       expect(isValidFingerprint(parsed?.fingerprint || '')).toBe(true);
     });
 
     it('rejects tampered or corrupt join codes with invalid lengths or checksums', () => {
       expect(() => parseJoinCode('SHORT-CODE')).toThrow();
-      expect(() => parseJoinCode('TOO-LONG-CODE-1234-5678-9012-3456')).toThrow();
+      expect(() => parseJoinCode('TOO-LONG-CODE-1234-5678-9012-3456-7890')).toThrow();
       expect(() => parseJoinCode('INVALID!CHARS!NOT!CROCKFORD!')).toThrow();
     });
 
     it('rejects mismatched fingerprints when joining printer', () => {
-      const validFingerprint = 'RV5CHK3CCS';
-      const mismatchedFingerprint = 'AABBCCDDEE';
+      const validFingerprint = 'VHWK9YCJ9ENZT5G8';
+      const mismatchedFingerprint = 'PV4JK2NWXWAG2TY2';
       expect(verifyFingerprint(validFingerprint, validFingerprint)).toBe(true);
       expect(verifyFingerprint(validFingerprint, mismatchedFingerprint)).toBe(false);
     });

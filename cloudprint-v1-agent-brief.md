@@ -1,7 +1,7 @@
 # PrintIt v1: Agent Brief
 
 *Official Project Name:* **PrintIt** (formerly "CloudPrint")  
-*Last updated:* 2026-10-10  
+*Last updated:* 2026-12-13  
 *Reference Architecture:* [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md) and [docs/architecture/](file:///home/anush-kapoor/Documents/PrintIt/docs/architecture/)
 
 You are the lead engineer on this project. Build v1 of a web-based remote printing system: the **frontend (web app)**, the **backend**, and the **printer daemon**. Read this brief and all linked architecture docs before doing anything.
@@ -39,7 +39,7 @@ All foundational decisions have been finalized and documented in [docs/decisions
 
 - **Tech Stack & Hosting ([DDR 0001](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0001-backend-and-database.md)):**
   - Frontend: React + Vite (PWA) deployed on Cloudflare Pages (free, fast static CDN).
-  - Backend/Database: Supabase (PostgreSQL with RLS, Supabase Auth with Email + Google, Storage, Realtime, Edge Functions in Deno/TS, `pg_cron`).
+  - Backend/Database: Supabase (PostgreSQL with RLS and `SECURITY DEFINER` RPCs, Supabase Auth with Email + Google, Storage, Realtime, `pg_cron`; Deno Edge Functions removed per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
 - **Daemon Language & Host ([DDR 0002](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0002-daemon-language.md)):**
   - Python 3.11+ running as a `systemd` service.
   - Image composition with `Pillow` and PDF handling with `reportlab`.
@@ -54,8 +54,7 @@ All foundational decisions have been finalized and documented in [docs/decisions
   - File Size Cap: 25 MB per file.
   - Cross-language CI test vectors (bidirectional test: JS <-> Python).
 - **Notifications & Error Scope ([DDR 0004](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0004-notifications.md)):**
-  - In-app live status toasts/banners via Supabase Realtime.
-  - Background device notifications via Web Push API (Service Worker).
+  - In-app live status toasts/banners via Supabase Realtime (Web Push / Edge Function removed per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
   - Generic privacy-preserving notification payloads (*"Your print is ready"*).
   - Printer-level errors (jam, out of paper) notify both owner and affected users.
 - **Execution Timing ([DDR 0005](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0005-encryption-timing.md)):**
@@ -112,6 +111,6 @@ All foundational decisions have been finalized and documented in [docs/decisions
   - **Milestone 3 (Printers & Membership):** Pairing flow (RFC 8628), join code Argon2id hashing, fingerprint verification, approval queue, member management, `daemon --setup`.
   - **Milestone 4 (Unified Job Pipeline & Encryption Engine):** Encrypted manifest schema, client libsodium encryptor, storage upload, server atomic claim & lease RPC, daemon claim worker, `/dev/shm` RAM decryption & hash validation, Pillow/ReportLab layout composition, margin footer stamp, CUPS printing (`lp`), SQLite WAL journal, crash recovery, and immediate storage purge.
   - **Milestone 5 (Print UI & Preview):** Responsive React PWA, horizontal bottom layout selector, interactive canvas preview (drag, reposition, crop, zoom), documents tab (PDF), job list with cancel button.
-  - **Milestone 6 (Live Status & Notifications):** Realtime WebSocket updates, Web Push API via Edge Function / Service Worker, error taxonomy (job vs printer level), owner jam alerts.
+  - **Milestone 6 (Live Status & Notifications):** Realtime WebSocket updates, in-app toast notifications, error taxonomy (job vs printer level), owner jam alerts (Web Push / Edge Function later removed in [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
   - **Milestone 7 (Hardening & Security Verification):** Rate limits, 72h TTL cron, automated test verification of all 23 threat cases in Architecture Doc 05.
   - **Milestone 8 (Real-Printer Testing):** Testing on actual Epson L380 (hardware jams, empty tray, sleep recovery, edge cases).
