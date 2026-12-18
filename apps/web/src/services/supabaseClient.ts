@@ -585,7 +585,7 @@ export async function submitRealPrintJob(
     .from(bucket)
     .upload(manifestStoragePath, encryptedPayload.encryptedManifestBytes, {
       contentType: 'application/octet-stream',
-      upsert: true,
+      upsert: false,
     });
 
   if (manifestUploadErr) {
@@ -605,7 +605,7 @@ export async function submitRealPrintJob(
       .from(bucket)
       .upload(filePath, ef.encryptedBytes, {
         contentType: 'application/octet-stream',
-        upsert: true,
+        upsert: false,
       });
 
     if (fileUploadErr) {

@@ -107,5 +107,6 @@ describe('DDR 0020 & 0021 Security Lockdown & Auth Invariants', () => {
     expect(m20261218).toContain('REVOKE ALL ON FUNCTION public.is_username_available(TEXT) FROM PUBLIC, anon, authenticated;');
     expect(m20261218).toContain('REVOKE ALL ON FUNCTION public.is_display_name_available(TEXT) FROM PUBLIC, anon, authenticated;');
     expect(fullSchema).toContain('CREATE POLICY "Users can view own profile"');
+    expect(supabaseClientTs).not.toContain('upsert: true');
   });
 });
