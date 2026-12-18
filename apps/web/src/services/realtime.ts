@@ -1,6 +1,23 @@
 // Supabase Realtime client service for live job status transitions and printer hardware alerts
-import { JobStatus, HardwareEventType } from '@printit/shared';
+import {
+  JobStatus,
+  HardwareEventType,
+  hardwareEventTypeSchema,
+  eventSeveritySchema,
+} from '@printit/shared';
+import { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabaseClient';
+
+const VALID_JOB_STATUSES = new Set<JobStatus>([
+  'pending',
+  'claimed',
+  'printing',
+  'printed',
+  'failed',
+  'cancelled',
+  'expired',
+  'delayed',
+]);
 
 export interface JobStatusUpdate {
   jobId: string;
@@ -23,52 +40,106 @@ export type PrinterAlertCallback = (alert: PrinterAlertUpdate) => void;
 class RealtimeNotificationService {
   private jobListeners: Set<JobUpdateCallback> = new Set();
   private alertListeners: Set<PrinterAlertCallback> = new Set();
+  private activeChannels: RealtimeChannel[] = [];
+  private subscribedUserId: string | null = null;
 
-  public subscribeToRealtime(): () => void {
-    if (!supabase) return () => {};
+  public teardown(): void {
+    if (supabase && this.activeChannels.length > 0) {
+      for (const ch of this.activeChannels) {
+        supabase.removeChannel(ch);
+      }
+    }
+    this.activeChannels = [];
+    this.subscribedUserId = null;
+  }
+
+  /**
+   * Subscribes to authenticated, user-scoped Realtime channels.
+   * Never opens WebSocket channels as `anon` when `userId` is absent.
+   */
+  public subscribeToRealtime(userId?: string | null): () => void {
+    if (!supabase || !userId) {
+      this.teardown();
+      return () => {};
+    }
+
+    if (this.subscribedUserId === userId && this.activeChannels.length > 0) {
+      return () => this.teardown();
+    }
+
+    this.teardown();
+    this.subscribedUserId = userId;
 
     const jobChannel = supabase
-      .channel('realtime:print_jobs')
+      .channel(`realtime:print_jobs:${userId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'print_jobs' },
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'print_jobs',
+          filter: `user_id=eq.${userId}`,
+        },
         (payload) => {
-          const row = (payload.new || payload.old) as any;
-          if (row && row.id) {
-            this.dispatchJobUpdate({
-              jobId: row.id,
-              printerId: row.printer_id,
-              status: row.status,
-              errorMessage: row.error_message,
-              updatedAt: row.updated_at || new Date().toISOString(),
-            });
+          const row = payload.new as Record<string, unknown> | null;
+          if (
+            !row ||
+            typeof row.id !== 'string' ||
+            typeof row.printer_id !== 'string' ||
+            typeof row.status !== 'string' ||
+            !VALID_JOB_STATUSES.has(row.status as JobStatus)
+          ) {
+            return;
           }
+
+          this.dispatchJobUpdate({
+            jobId: row.id,
+            printerId: row.printer_id,
+            status: row.status as JobStatus,
+            errorMessage: typeof row.error_message === 'string' ? row.error_message : null,
+            updatedAt:
+              typeof row.updated_at === 'string' ? row.updated_at : new Date().toISOString(),
+          });
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn('[PrintIt Realtime] print_jobs channel status:', status);
+        }
+      });
 
     const alertChannel = supabase
-      .channel('realtime:printer_events')
+      .channel(`realtime:printer_events:${userId}`)
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'printer_events' },
         (payload) => {
-          const row = payload.new as any;
-          if (row) {
-            this.dispatchPrinterAlert({
-              printerId: row.printer_id,
-              eventType: row.event_type,
-              severity: row.severity,
-              message: row.message,
-            });
+          const row = payload.new as Record<string, unknown> | null;
+          if (!row || typeof row.printer_id !== 'string' || typeof row.message !== 'string') {
+            return;
           }
+          const parsedEvent = hardwareEventTypeSchema.safeParse(row.event_type);
+          const parsedSeverity = eventSeveritySchema.safeParse(row.severity);
+          if (!parsedEvent.success || !parsedSeverity.success) return;
+
+          this.dispatchPrinterAlert({
+            printerId: row.printer_id,
+            eventType: parsedEvent.data,
+            severity: parsedSeverity.data,
+            message: row.message,
+          });
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.warn('[PrintIt Realtime] printer_events channel status:', status);
+        }
+      });
+
+    this.activeChannels = [jobChannel, alertChannel];
 
     return () => {
-      supabase?.removeChannel(jobChannel);
-      supabase?.removeChannel(alertChannel);
+      this.teardown();
     };
   }
 
@@ -117,7 +188,6 @@ class RealtimeNotificationService {
     printerId: string,
     onProgress?: (status: JobStatus) => void
   ): void {
-    // 1. Claimed after 1.5s
     setTimeout(() => {
       const update: JobStatusUpdate = {
         jobId,
@@ -129,7 +199,6 @@ class RealtimeNotificationService {
       onProgress?.('claimed');
     }, 1500);
 
-    // 2. Printing after 3.5s
     setTimeout(() => {
       const update: JobStatusUpdate = {
         jobId,
@@ -141,7 +210,6 @@ class RealtimeNotificationService {
       onProgress?.('printing');
     }, 3500);
 
-    // 3. Printed after 6.5s
     setTimeout(() => {
       const update: JobStatusUpdate = {
         jobId,

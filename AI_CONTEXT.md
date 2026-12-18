@@ -1,6 +1,6 @@
 # AI_CONTEXT.md: PrintIt Project Overview
 
-*Last updated: 2026-12-13*
+*Last updated: 2026-12-18*
 
 ## 1. What is PrintIt?
 PrintIt is an **end-to-end encrypted remote printing system**. 
@@ -11,15 +11,15 @@ At no point does the database or cloud storage ever hold readable plaintext file
 ---
 
 ## 2. Core Tech Stack
-- **Frontend:** React + Vite (PWA) with Tailwind / Vanilla CSS styling, deployed on Cloudflare Pages.
-- **Backend & Database:** Supabase (PostgreSQL with Row Level Security, `SECURITY DEFINER` RPCs, Supabase Auth, Storage, Realtime). No Deno Edge Functions are used (removed per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
+- **Frontend:** React + Vite (PWA) with Tailwind / Vanilla CSS styling, deployed on Cloudflare Workers (Static Assets) / Cloudflare Pages.
+- **Backend & Database:** Supabase (PostgreSQL with Row Level Security, `SECURITY DEFINER` RPCs, Supabase Auth, private `print-job-vault` Storage, Realtime) + 5 focused Deno Edge Functions (`confirm-pairing`, `join-printer`, `rotate-join-code`, `daemon-job-blobs`, `cancel-print-job`) for external peppering and signed-URL blob brokering per [DDR 0020](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md).
 - **Scheduled Tasks:** `pg_cron` inside PostgreSQL (heartbeat tracking, lease expiry, storage cleanup).
-- **Bot Mitigation & Rate Limiting:** Cloudflare Turnstile + PostgreSQL attempt counters.
+- **Bot Mitigation & Rate Limiting:** Cloudflare Turnstile + PostgreSQL / Edge Function attempt counters (`security_attempt_counters`, `join_code_attempts`).
 - **Printer Daemon:** Python 3.11+ running as a `systemd` service using CUPS (`lp`, `lpstat`), `Pillow` (image composition), `reportlab`, and `sqlite3` WAL journal.
 - **Cryptography:** `libsodium-wrappers` (browser WASM) and `PyNaCl` (Python daemon).
   - Cipher: `crypto_aead_xchacha20poly1305_ietf` with Additional Authenticated Data (`jobId`, `printerId`, file index).
   - Key Wrapping: X25519 sealed box (`crypto_box_seal`).
-  - Join Code: 12 random characters + 10-character BLAKE2b public key fingerprint (~22 chars).
+  - Join Code: 12 random characters (60 bits) + 16-character BLAKE2b (`RawEncoder`, 80 bits) public key fingerprint = 28 chars (`XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`).
 
 ---
 
@@ -47,7 +47,9 @@ PrintIt/
 │       ├── 0008-name-stamp-placement.md
 │       ├── 0009-data-retention-ttl.md
 │       ├── 0010-realtime-and-push-notification-pipeline.md
-│       └── 0019-remove-deno-edge-functions-and-web-push.md
+│       ├── 0019-remove-deno-edge-functions-and-web-push.md
+│       ├── 0020-rls-hardening-edge-functions-and-80bit-fingerprints.md
+│       └── 0021-v1-auth-realtime-and-static-hosting.md
 ├── packages/
 │   └── shared/                 # Shared types, manifest schemas, layout geometry
 ├── apps/

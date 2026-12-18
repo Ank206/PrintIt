@@ -37,6 +37,7 @@ export interface JoinedPrinter {
   joinCode?: string;
   fingerprint?: string;
   publicKey?: string;
+  keyVersion?: number;
   status: 'active' | 'approved' | 'pending';
   trustStatus?: 'verified' | 'unpinned' | 'mismatch';
   trustMessage?: string;
@@ -329,8 +330,8 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                         printer.trustStatus === 'mismatch'
                           ? '1.5px solid var(--accent-rose)'
                           : isActive
-                          ? '1.5px solid var(--accent-blue)'
-                          : '1px solid var(--border-subtle)',
+                            ? '1.5px solid var(--accent-blue)'
+                            : '1px solid var(--border-subtle)',
                       borderRadius: 'var(--radius-md)',
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
@@ -377,8 +378,8 @@ export const JoinPrinterModal: React.FC<JoinPrinterModalProps> = ({
                             {printer.status === 'pending'
                               ? 'Pending owner approval'
                               : printer.isOnline
-                              ? 'Ready for printing'
-                              : 'Offline / Idle'}
+                                ? 'Ready for printing'
+                                : 'Offline / Idle'}
                           </span>
                         </div>
                       </div>

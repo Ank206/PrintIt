@@ -99,15 +99,15 @@ class DaemonWorker:
         Reports physical printer hardware alerts (paper jam, out of paper, offline)
         to the server, triggering error routing to the owner and delayed users.
         """
-        res = supabase_client.rpc(
-            "rpc_report_printer_event",
-            {
-                "p_printer_id": self.printer_id,
-                "p_event_type": event_type,
-                "p_severity": severity,
-                "p_message": message,
-            }
-        ).execute()
+        params: Dict[str, Any] = {
+            "p_printer_id": self.printer_id,
+            "p_event_type": event_type,
+            "p_severity": severity,
+            "p_message": message,
+        }
+        if self.daemon_token:
+            params["p_daemon_token"] = self.daemon_token
+        res = supabase_client.rpc("rpc_report_printer_event", params).execute()
         return bool(res.data and res.data.get("success"))
 
     def send_heartbeat(self, supabase_client: Any, status: str = "online") -> bool:
@@ -425,6 +425,7 @@ def run_daemon_loop(
 
 if __name__ == "__main__":
     import json
+    from printit_daemon.crypto import load_private_key
     from printit_daemon.setup import DEFAULT_KEY_FILE, DEFAULT_CONFIG_FILE, load_env_file
 
     if not DEFAULT_CONFIG_FILE.exists() or not DEFAULT_KEY_FILE.exists():
@@ -452,9 +453,7 @@ if __name__ == "__main__":
     with open(DEFAULT_CONFIG_FILE, "r", encoding="utf-8") as f:
         config = json.load(f)
 
-    with open(DEFAULT_KEY_FILE, "rb") as f:
-        priv_key_bytes = f.read()
-    sk = nacl.public.PrivateKey(priv_key_bytes)
+    sk = load_private_key(DEFAULT_KEY_FILE)
 
     worker = DaemonWorker(
         printer_id=config["printer_id"],

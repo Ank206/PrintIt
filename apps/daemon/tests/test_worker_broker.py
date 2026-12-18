@@ -56,6 +56,28 @@ class TestDaemonWorkerBroker(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(mock_invoke.call_args[0][3]["action"], "purge")
 
+    def test_report_printer_event_passes_daemon_token(self):
+        class FakeRpcResult:
+            data = {"success": True}
+
+        class FakeRpcCall:
+            def execute(self_inner):
+                return FakeRpcResult()
+
+        class FakeClient:
+            def __init__(self_inner):
+                self_inner.calls = []
+
+            def rpc(self_inner, name, params):
+                self_inner.calls.append((name, params))
+                return FakeRpcCall()
+
+        client = FakeClient()
+        ok = self.worker.report_printer_event(client, "paper_jam", "error", "Jam detected")
+        self.assertTrue(ok)
+        self.assertEqual(client.calls[0][0], "rpc_report_printer_event")
+        self.assertEqual(client.calls[0][1]["p_daemon_token"], "t" * 64)
+
 
 if __name__ == "__main__":
     unittest.main()

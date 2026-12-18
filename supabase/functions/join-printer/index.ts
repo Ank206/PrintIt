@@ -4,6 +4,7 @@ import {
   getClientIp,
   handleCors,
   hmacSha256Hex,
+  isUserEmailConfirmed,
   jsonResponse,
   loadPepperConfig,
   normalizeSecret12,
@@ -28,6 +29,9 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: authErr } = await supabaseAdmin.auth.getUser(jwt);
     if (authErr || !userData?.user) {
       return jsonResponse({ error: 'Invalid or expired session.' }, 401);
+    }
+    if (!isUserEmailConfirmed(userData.user)) {
+      return jsonResponse({ error: 'Email confirmation required.' }, 403);
     }
 
     const body = (await req.json()) as { secret_12?: string };

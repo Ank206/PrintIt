@@ -2,10 +2,17 @@
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 export const corsHeaders: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+
+export function isUserEmailConfirmed(user: {
+  email_confirmed_at?: string | null;
+  confirmed_at?: string | null;
+}): boolean {
+  return Boolean(user.email_confirmed_at || user.confirmed_at);
+}
 
 export function handleCors(req: Request): Response | null {
   if (req.method === 'OPTIONS') {

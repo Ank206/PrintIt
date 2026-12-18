@@ -62,8 +62,7 @@ Deno.serve(async (req: Request) => {
       success: true,
       pepper_version: pepperConfig.currentVersion,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return jsonResponse({ error: message }, 500);
+  } catch (_err) {
+    return jsonResponse({ error: 'Unable to rotate join code.' }, 500);
   }
 });

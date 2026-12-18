@@ -1,4 +1,4 @@
-import { createClient, Session, SupabaseClient } from '@supabase/supabase-js';
+import { AuthChangeEvent, createClient, Session, SupabaseClient } from '@supabase/supabase-js';
 import {
   parseJoinCode,
   normalizeCrockford,
@@ -26,7 +26,13 @@ export const isSupabaseConfigured = Boolean(
 );
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: {
+      detectSessionInUrl: true,
+      persistSession: true,
+      autoRefreshToken: true,
+    },
+  })
   : null;
 
 export interface PairingInfo {
@@ -79,42 +85,127 @@ export interface PrinterMemberItem {
 
 // ---------------- Auth & Profile Helpers ----------------
 
+export function isUserEmailConfirmed(session: Session | null): boolean {
+  if (!session?.user) return false;
+  return Boolean(
+    session.user.email_confirmed_at ||
+    (session.user as { confirmed_at?: string | null }).confirmed_at
+  );
+}
+
 export async function getCurrentSession(): Promise<Session | null> {
   if (!supabase) return null;
   const { data } = await supabase.auth.getSession();
   return data.session;
 }
 
-export function onAuthChange(callback: (session: Session | null) => void): () => void {
-  if (!supabase) return () => {};
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(session);
+export function onAuthChange(
+  callback: (session: Session | null, event: AuthChangeEvent) => void
+): () => void {
+  if (!supabase) return () => { };
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    callback(session, event);
   });
   return () => data.subscription.unsubscribe();
 }
 
-export async function sendEmailOtp(email: string): Promise<void> {
-  if (!supabase) return;
-  const { error } = await supabase.auth.signInWithOtp({
+export async function signInWithPassword(email: string, password: string): Promise<Session | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.signInWithPassword({
     email: email.trim(),
-    options: { shouldCreateUser: true },
+    password,
   });
   if (error) {
-    throw new Error(error.message || 'Failed to send verification code.');
+    throw new Error(error.message || 'Invalid email or password.');
+  }
+  if (!isUserEmailConfirmed(data.session)) {
+    await supabase.auth.signOut();
+    throw new Error('Email not confirmed. Please click the confirmation link in your inbox.');
+  }
+  return data.session;
+}
+
+export interface SignUpResult {
+  session: Session | null;
+  needsConfirmation: boolean;
+  alreadyRegistered?: boolean;
+}
+
+export async function signUpWithPassword(email: string, password: string): Promise<SignUpResult> {
+  if (!supabase) {
+    return { session: null, needsConfirmation: false };
+  }
+  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { emailRedirectTo: redirectTo },
+  });
+  if (error) {
+    throw new Error(error.message || 'Failed to create account.');
+  }
+
+  // Supabase returns empty identities when an existing confirmed email signs up again (anti-enumeration)
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return { session: null, needsConfirmation: true, alreadyRegistered: true };
+  }
+
+  if (data.session && isUserEmailConfirmed(data.session)) {
+    return { session: data.session, needsConfirmation: false };
+  }
+
+  if (data.session && !isUserEmailConfirmed(data.session)) {
+    await supabase.auth.signOut();
+  }
+
+  return { session: null, needsConfirmation: true };
+}
+
+export async function resendConfirmationEmail(email: string): Promise<void> {
+  if (!supabase) return;
+  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim(),
+    options: { emailRedirectTo: redirectTo },
+  });
+  if (error) {
+    throw new Error(error.message || 'Failed to resend confirmation email.');
   }
 }
 
-export async function verifyEmailOtp(email: string, token: string): Promise<Session | null> {
-  if (!supabase) return null;
-  const { data, error } = await supabase.auth.verifyOtp({
-    email: email.trim(),
-    token: token.trim(),
-    type: 'email',
+export async function sendPasswordReset(email: string): Promise<void> {
+  if (!supabase) return;
+  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+    redirectTo,
   });
   if (error) {
-    throw new Error(error.message || 'Invalid verification code.');
+    throw new Error(error.message || 'Failed to send password reset email.');
   }
-  return data.session;
+}
+
+export async function updatePassword(newPassword: string): Promise<void> {
+  if (!supabase) return;
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) {
+    throw new Error(error.message || 'Failed to update password.');
+  }
+}
+
+export async function sendMagicLink(email: string): Promise<void> {
+  if (!supabase) return;
+  const redirectTo = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const { error } = await supabase.auth.signInWithOtp({
+    email: email.trim(),
+    options: {
+      emailRedirectTo: redirectTo,
+      shouldCreateUser: true,
+    },
+  });
+  if (error) {
+    throw new Error(error.message || 'Failed to send magic link.');
+  }
 }
 
 export async function signOutUser(): Promise<void> {
@@ -326,8 +417,8 @@ export async function requestJoinPrinter(joinCode: string): Promise<JoinPrinterR
       data.status === 'already_active'
         ? 'You are already an active member of this printer.'
         : data.status === 'already_pending'
-        ? 'Your join request is pending owner approval.'
-        : 'Join request submitted and key fingerprint verified! Waiting for owner approval.',
+          ? 'Your join request is pending owner approval.'
+          : 'Join request submitted and key fingerprint verified! Waiting for owner approval.',
   };
 }
 
@@ -398,6 +489,7 @@ export async function fetchPrinters(): Promise<DatabasePrinter[]> {
 export interface SubmitJobParams {
   printerId: string;
   printerPublicKey: string;
+  keyVersion?: number;
   files: { name: string; type: string; data: Uint8Array }[];
   options: {
     layout: '1-on-1' | '2-on-1' | '3-on-1' | '4-on-1';
@@ -524,7 +616,7 @@ export async function submitRealPrintJob(
   // 4. Register Job in Postgres queue via RPC
   const { data: rpcRes, error: rpcErr } = await supabase.rpc('rpc_submit_print_job', {
     p_printer_id: params.printerId,
-    p_key_version: 1,
+    p_key_version: params.keyVersion ?? 1,
     p_schema_version: 1,
     p_wrapped_job_key: encryptedPayload.wrappedJobKeyBase64,
     p_manifest_storage_path: manifestStoragePath,

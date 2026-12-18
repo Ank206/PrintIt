@@ -69,12 +69,13 @@ def check_cups_printers() -> list[str]:
 
 
 def save_daemon_config(config_data: Dict[str, Any], config_path: Path = DEFAULT_CONFIG_FILE) -> None:
-    """Saves daemon configuration with strict 0600 file permissions."""
+    """Saves daemon configuration atomically with strict 0600 file permissions."""
     config_path.parent.mkdir(parents=True, exist_ok=True)
     os.chmod(config_path.parent, 0o700)
 
     tmp_file = config_path.with_suffix(".tmp")
-    with open(tmp_file, "w", encoding="utf-8") as f:
+    fd = os.open(tmp_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(config_data, f, indent=2)
 
     os.chmod(tmp_file, 0o600)

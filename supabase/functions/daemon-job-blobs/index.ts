@@ -109,8 +109,7 @@ Deno.serve(async (req: Request) => {
     }
 
     return jsonResponse({ error: 'Unsupported action.' }, 400);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return jsonResponse({ error: message }, 500);
+  } catch (_err) {
+    return jsonResponse({ error: 'Unable to process blob request.' }, 500);
   }
 });

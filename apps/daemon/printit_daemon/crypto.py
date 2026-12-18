@@ -154,19 +154,25 @@ def generate_join_code(fingerprint: str) -> Dict[str, str]:
 
 def save_private_key(private_key: nacl.public.PrivateKey, key_file_path: Path) -> None:
     """
-    Saves private key to disk with strict permissions:
+    Saves private key to disk atomically with strict permissions:
     Directory: 0700 (owner read/write/execute only).
-    File: 0600 (owner read/write only).
+    File: 0600 (owner read/write only, no umask race window).
     """
     key_dir = key_file_path.parent
     key_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(key_dir, stat.S_IRWXU)  # 0700
 
     raw_bytes = bytes(private_key)
-    with open(key_file_path, "wb") as f:
-        f.write(raw_bytes)
-
-    os.chmod(key_file_path, stat.S_IRUSR | stat.S_IWUSR)  # 0600
+    fd = os.open(
+        key_file_path,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC,
+        stat.S_IRUSR | stat.S_IWUSR,
+    )
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw_bytes)
+    finally:
+        os.chmod(key_file_path, stat.S_IRUSR | stat.S_IWUSR)  # 0600
 
 
 def load_private_key(key_file_path: Path) -> nacl.public.PrivateKey:

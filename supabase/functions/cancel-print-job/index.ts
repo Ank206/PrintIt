@@ -1,5 +1,10 @@
 /// <reference path="../deno.d.ts" />
-import { createServiceClient, handleCors, jsonResponse } from '../_shared/security.ts';
+import {
+  createServiceClient,
+  handleCors,
+  isUserEmailConfirmed,
+  jsonResponse,
+} from '../_shared/security.ts';
 
 const VAULT_BUCKET = Deno.env.get('PRINTIT_STORAGE_BUCKET') || 'print-job-vault';
 
@@ -22,6 +27,9 @@ Deno.serve(async (req: Request) => {
     const { data: userData, error: authErr } = await supabaseAdmin.auth.getUser(jwt);
     if (authErr || !userData?.user) {
       return jsonResponse({ error: 'Invalid or expired session.' }, 401);
+    }
+    if (!isUserEmailConfirmed(userData.user)) {
+      return jsonResponse({ error: 'Email confirmation required.' }, 403);
     }
 
     const body = (await req.json()) as { job_id?: string };
@@ -62,8 +70,7 @@ Deno.serve(async (req: Request) => {
       .eq('job_id', jobId);
 
     return jsonResponse({ success: true, status: 'cancelled', purged_count: pathsToRemove.length });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return jsonResponse({ error: message }, 500);
+  } catch (_err) {
+    return jsonResponse({ error: 'Unable to cancel print job.' }, 500);
   }
 });

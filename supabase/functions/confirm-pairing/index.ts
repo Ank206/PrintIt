@@ -61,8 +61,7 @@ Deno.serve(async (req: Request) => {
       printer_id: data?.printer_id,
       pepper_version: pepperConfig.currentVersion,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    return jsonResponse({ error: message }, 500);
+  } catch (_err) {
+    return jsonResponse({ error: 'Unable to confirm pairing.' }, 500);
   }
 });

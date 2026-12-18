@@ -17,6 +17,7 @@ import { ToastNotification, ToastItem } from './components/ToastNotification.js'
 import { realtimeService } from './services/realtime.js';
 import {
   isSupabaseConfigured,
+  isUserEmailConfirmed,
   getCurrentSession,
   onAuthChange,
   fetchUserProfile,
@@ -57,6 +58,8 @@ export const App: React.FC = () => {
     isSupabaseConfigured ? 'auth' : 'main'
   );
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const isPasswordRecoveryRef = useRef(false);
   const approvedPairingFingerprintsRef = useRef<Map<string, string>>(new Map());
 
   // Modals state
@@ -107,11 +110,11 @@ export const App: React.FC = () => {
     isSupabaseConfigured
       ? { username: '', displayName: '', phone: '', email: '' }
       : {
-          username: 'anush_k',
-          displayName: 'Anush Kapoor',
-          phone: '+91 98765 43210',
-          email: 'anush@example.com',
-        }
+        username: 'anush_k',
+        displayName: 'Anush Kapoor',
+        phone: '+91 98765 43210',
+        email: 'anush@example.com',
+      }
   );
 
   // Printer & Membership state
@@ -119,24 +122,24 @@ export const App: React.FC = () => {
     isSupabaseConfigured
       ? []
       : [
-          {
-            id: 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
-            name: 'Epson L380',
-            isOnline: true,
-            isOwner: true,
-            joinCode: '5555-5555-5555-VHWK-9YCJ-9ENZ-T5G8',
-            status: 'active',
-            trustStatus: 'verified',
-          },
-          {
-            id: 'a12b34cd-56ef-78gh-90ij-1234567890ab',
-            name: 'Office LaserJet Pro',
-            isOnline: false,
-            isOwner: false,
-            status: 'approved',
-            trustStatus: 'verified',
-          },
-        ]
+        {
+          id: 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6',
+          name: 'Epson L380',
+          isOnline: true,
+          isOwner: true,
+          joinCode: '5555-5555-5555-VHWK-9YCJ-9ENZ-T5G8',
+          status: 'active',
+          trustStatus: 'verified',
+        },
+        {
+          id: 'a12b34cd-56ef-78gh-90ij-1234567890ab',
+          name: 'Office LaserJet Pro',
+          isOnline: false,
+          isOwner: false,
+          status: 'approved',
+          trustStatus: 'verified',
+        },
+      ]
   );
   const [activePrinterId, setActivePrinterId] = useState<string>(
     isSupabaseConfigured ? '' : 'f81d4fae-7dec-11d0-a765-00a0c91e6bf6'
@@ -146,11 +149,11 @@ export const App: React.FC = () => {
     if (!isSupabaseConfigured || !userId) return;
     const dbPrinters = await fetchPrinters();
     const uniquePrinters: JoinedPrinter[] = [];
-    const seenNames = new Set<string>();
+    const seenIds = new Set<string>();
 
     for (const p of dbPrinters) {
-      if (seenNames.has(p.name)) continue;
-      seenNames.add(p.name);
+      if (seenIds.has(p.id)) continue;
+      seenIds.add(p.id);
 
       // If this device just visually approved pairing for this printer, pin its expected fingerprint
       const approvedFp = approvedPairingFingerprintsRef.current.get(p.name);
@@ -173,6 +176,7 @@ export const App: React.FC = () => {
         isOwner: p.owner_id === userId,
         fingerprint: p.key_fingerprint,
         publicKey: p.public_key,
+        keyVersion: p.key_version,
         status: 'active',
         trustStatus: verifyRes.ok ? 'verified' : verifyRes.reason === 'unpinned_device' ? 'unpinned' : 'mismatch',
         trustMessage: verifyRes.ok ? undefined : verifyRes.message,
@@ -187,21 +191,47 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Auth lifecycle & realtime subscriptions
+  // Auth lifecycle & profile bootstrap
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      const unsubscribeRealtime = realtimeService.subscribeToRealtime();
-      return () => {
-        unsubscribeRealtime?.();
-      };
-    }
+    if (!isSupabaseConfigured) return;
 
     let isMounted = true;
-    const syncSession = async (session: Awaited<ReturnType<typeof getCurrentSession>>) => {
+    const syncSession = async (
+      session: Awaited<ReturnType<typeof getCurrentSession>>,
+      event?: string
+    ) => {
       if (!isMounted) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        isPasswordRecoveryRef.current = true;
+        setIsPasswordRecovery(true);
+        setCurrentScreen('auth');
+        return;
+      }
+
       if (!session?.user) {
+        realtimeService.teardown();
         setCurrentUserId(null);
         setJoinedPrinters([]);
+        setJobs([]);
+        isPasswordRecoveryRef.current = false;
+        setIsPasswordRecovery(false);
+        setCurrentScreen('auth');
+        return;
+      }
+
+      if (isPasswordRecoveryRef.current) {
+        setCurrentScreen('auth');
+        return;
+      }
+
+      if (!isUserEmailConfirmed(session)) {
+        await signOutUser();
+        if (!isMounted) return;
+        realtimeService.teardown();
+        setCurrentUserId(null);
+        setJoinedPrinters([]);
+        setJobs([]);
         setCurrentScreen('auth');
         return;
       }
@@ -242,16 +272,29 @@ export const App: React.FC = () => {
       }
     };
 
-    getCurrentSession().then(syncSession);
-    const unsubscribeAuth = onAuthChange(syncSession);
-    const unsubscribeRealtime = realtimeService.subscribeToRealtime();
+    getCurrentSession().then((s) => syncSession(s));
+    const unsubscribeAuth = onAuthChange((session, event) => {
+      void syncSession(session, event);
+    });
 
     return () => {
       isMounted = false;
       unsubscribeAuth();
-      unsubscribeRealtime?.();
     };
   }, [refreshRealPrinters]);
+
+  // Authenticated, user-scoped Realtime WebSocket subscription (v1)
+  useEffect(() => {
+    if (!isSupabaseConfigured || !currentUserId || currentScreen !== 'main') {
+      realtimeService.teardown();
+      return;
+    }
+
+    const unsubscribeRealtime = realtimeService.subscribeToRealtime(currentUserId);
+    return () => {
+      unsubscribeRealtime?.();
+    };
+  }, [currentUserId, currentScreen]);
 
   // Lifetime print stats
   const [stats, setStats] = useState({
@@ -264,15 +307,15 @@ export const App: React.FC = () => {
     isSupabaseConfigured
       ? []
       : [
-          {
-            id: 'job-sample-1',
-            printerName: 'Epson L380',
-            status: 'printed',
-            layout: '4 on 1 (Photos)',
-            copies: 1,
-            createdAt: 'Today, 2:15 PM',
-          },
-        ]
+        {
+          id: 'job-sample-1',
+          printerName: 'Epson L380',
+          status: 'printed',
+          layout: '4 on 1 (Photos)',
+          copies: 1,
+          createdAt: 'Today, 2:15 PM',
+        },
+      ]
   );
 
   const currentPrinter: JoinedPrinter =
@@ -300,27 +343,42 @@ export const App: React.FC = () => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const joinedPrintersRef = useRef<JoinedPrinter[]>(joinedPrinters);
   useEffect(() => {
+    joinedPrintersRef.current = joinedPrinters;
+  }, [joinedPrinters]);
+
+  const lastJobStatusRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    const resolvePrinterName = (printerId: string) =>
+      joinedPrintersRef.current.find((p) => p.id === printerId)?.name || 'Printer';
+
     const unsubscribeJob = realtimeService.onJobUpdate((update) => {
+      const targetName = resolvePrinterName(update.printerId);
       setJobs((prev) =>
         prev.map((j) => (j.id === update.jobId ? { ...j, status: update.status } : j))
       );
+
+      const prevNotified = lastJobStatusRef.current.get(update.jobId);
+      if (prevNotified === update.status) return;
+      lastJobStatusRef.current.set(update.jobId, update.status);
 
       if (update.status === 'claimed') {
         addToast({
           type: 'job',
           status: 'claimed',
           title: 'Job Claimed',
-          message: `${currentPrinter.name} has claimed your job and verified decryption in RAM.`,
-          printerName: currentPrinter.name,
+          message: `${targetName} has claimed your job and verified decryption in RAM.`,
+          printerName: targetName,
         });
       } else if (update.status === 'printing') {
         addToast({
           type: 'job',
           status: 'printing',
           title: 'Printing In Progress',
-          message: `${currentPrinter.name} is printing your sheets now.`,
-          printerName: currentPrinter.name,
+          message: `${targetName} is printing your sheets now.`,
+          printerName: targetName,
         });
       } else if (update.status === 'printed') {
         addToast({
@@ -328,7 +386,7 @@ export const App: React.FC = () => {
           status: 'printed',
           title: 'Print Complete',
           message: `Your document is printed and ready for pickup!`,
-          printerName: currentPrinter.name,
+          printerName: targetName,
         });
       } else if (update.status === 'failed') {
         addToast({
@@ -336,18 +394,19 @@ export const App: React.FC = () => {
           status: 'failed',
           title: 'Print Failed',
           message: update.errorMessage || 'Printing failed. Check printer queue.',
-          printerName: currentPrinter.name,
+          printerName: targetName,
         });
       }
     });
 
     const unsubscribeAlert = realtimeService.onPrinterAlert((alert) => {
+      const targetName = resolvePrinterName(alert.printerId);
       addToast({
         type: 'hardware',
         hardwareEvent: alert.eventType,
         title: 'Printer Alert',
         message: alert.message,
-        printerName: currentPrinter.name,
+        printerName: targetName,
       });
     });
 
@@ -355,7 +414,7 @@ export const App: React.FC = () => {
       unsubscribeJob();
       unsubscribeAlert();
     };
-  }, [currentPrinter.name]);
+  }, []);
 
   // Photo handlers
   const handlePhotoSelected = (slotIndex: number, file: File) => {
@@ -422,7 +481,7 @@ export const App: React.FC = () => {
           setIsPrintersOpen(true);
           throw new Error(
             targetPrinter.trustMessage ||
-              'Verify this printer key fingerprint on this device before printing.'
+            'Verify this printer key fingerprint on this device before printing.'
           );
         }
       }
@@ -493,6 +552,7 @@ export const App: React.FC = () => {
         const submitRes = await submitRealPrintJob({
           printerId: targetPrinter.id,
           printerPublicKey: targetPrinter.publicKey,
+          keyVersion: targetPrinter.keyVersion ?? 1,
           files: filesToUpload,
           options: {
             layout: activeTab === 'photos' ? currentLayout : '1-on-1',
@@ -636,7 +696,7 @@ export const App: React.FC = () => {
     setUserProfile((prev) => ({ ...prev, email }));
     if (isSupabaseConfigured) {
       const session = await getCurrentSession();
-      if (session?.user) {
+      if (session?.user && isUserEmailConfirmed(session)) {
         setCurrentUserId(session.user.id);
         const existingProfile = await fetchUserProfile(session.user.id);
         if (existingProfile) {
@@ -648,6 +708,17 @@ export const App: React.FC = () => {
           });
           setCurrentScreen('main');
           await refreshRealPrinters(session.user.id);
+          const dbJobs = await fetchUserJobs(session.user.id);
+          setJobs(
+            dbJobs.map((j) => ({
+              id: j.id,
+              printerName: j.printer_name || 'Printer',
+              status: j.status,
+              layout: `${j.file_count} file(s)`,
+              copies: 1,
+              createdAt: new Date(j.created_at).toLocaleString(),
+            }))
+          );
           return;
         }
       }
@@ -679,10 +750,12 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
+    realtimeService.teardown();
     if (isSupabaseConfigured) {
       await signOutUser();
     }
     setCurrentUserId(null);
+    setIsPasswordRecovery(false);
     setCurrentScreen('auth');
   };
 
@@ -707,6 +780,17 @@ export const App: React.FC = () => {
         <LoginScreen
           onLogin={handleLoginSuccess}
           onDemoBypass={!isSupabaseConfigured ? () => setCurrentScreen('main') : undefined}
+          isRecoveryMode={isPasswordRecovery}
+          onRecoveryComplete={async () => {
+            isPasswordRecoveryRef.current = false;
+            setIsPasswordRecovery(false);
+            const session = await getCurrentSession();
+            if (session?.user) {
+              await handleLoginSuccess(session.user.email || '');
+            } else {
+              setCurrentScreen('auth');
+            }
+          }}
         />
       </div>
     );
