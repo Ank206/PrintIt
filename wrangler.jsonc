@@ -1,5 +1,5 @@
 {
-  "name": "printit-web",
+  "name": "printit",
   "compatibility_date": "2026-12-17",
   "assets": {
     "directory": "./apps/web/dist",
