@@ -49,7 +49,14 @@ Deno.serve(async (req: Request) => {
       .eq('printer_id', printerId)
       .maybeSingle();
 
-    if (jobErr || !job) {
+    if (jobErr) {
+      console.error('print_jobs lookup error:', jobErr.code, jobErr.message);
+      return jsonResponse(
+        { error: `Job lookup failed: ${jobErr.message}`, code: jobErr.code || 'DB_ERROR' },
+        500
+      );
+    }
+    if (!job) {
       return jsonResponse({ error: 'Job not found for printer.' }, 404);
     }
 

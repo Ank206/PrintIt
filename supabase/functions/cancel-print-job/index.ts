@@ -48,7 +48,14 @@ Deno.serve(async (req: Request) => {
       .select('id, manifest_storage_path, file_storage_paths')
       .maybeSingle();
 
-    if (updateErr || !updated) {
+    if (updateErr) {
+      console.error('cancel-print-job error:', updateErr.code, updateErr.message);
+      return jsonResponse(
+        { error: `Unable to cancel job: ${updateErr.message}` },
+        500
+      );
+    }
+    if (!updated) {
       return jsonResponse(
         { error: 'Cannot cancel job: not found, not yours, or already claimed.' },
         409

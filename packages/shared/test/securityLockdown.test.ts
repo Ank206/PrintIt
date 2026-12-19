@@ -108,5 +108,12 @@ describe('DDR 0020 & 0021 Security Lockdown & Auth Invariants', () => {
     expect(m20261218).toContain('REVOKE ALL ON FUNCTION public.is_display_name_available(TEXT) FROM PUBLIC, anon, authenticated;');
     expect(fullSchema).toContain('CREATE POLICY "Users can view own profile"');
     expect(supabaseClientTs).not.toContain('upsert: true');
+
+    const m20261218Fix = readFileSync(
+      resolve(ROOT, 'supabase/migrations/20261218000002_fix_print_jobs_printed_at_and_service_grants.sql'),
+      'utf-8'
+    );
+    expect(m20261218Fix).toContain('ADD COLUMN IF NOT EXISTS printed_at TIMESTAMPTZ');
+    expect(m20261218Fix).toContain('GRANT ALL ON TABLE public.print_jobs TO service_role;');
   });
 });
