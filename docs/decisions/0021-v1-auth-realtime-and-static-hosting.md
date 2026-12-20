@@ -33,11 +33,13 @@ Ahead of PrintIt v1 release and static web deployment, four operational and secu
   - Resolve printer names by `update.printerId` / `alert.printerId` instead of relying on the currently selected printer, and deduplicate consecutive identical status toasts.
 - **Future Work:** Introducing **Smart Polling** (with visibility-aware intervals and reconnect reconciliation) and **Push Notifications** is documented in [docs/ROADMAP.md](file:///home/anush-kapoor/Documents/PrintIt/docs/ROADMAP.md).
 
-### C. SQL RLS & Redundant Grant Cleanup (`20261217000001`)
-- Update `"Printer members and owners can read printer events"` on `public.printer_events` to check `pm.status = 'active'` (via `public.is_current_user_active_printer_member(printer_id)`) and `public.is_current_user_printer_owner(printer_id)`.
-- Explicitly `REVOKE INSERT, UPDATE, DELETE ON public.print_jobs FROM authenticated` and `REVOKE INSERT, UPDATE ON public.printer_members FROM authenticated` (redundant under current RLS, verified unused across all web/daemon code paths since mutations go through `SECURITY DEFINER` RPCs).
+### C. SQL RLS, Profiles Privacy & Storage Fixes (`20261217000001`, `20261218000001`, `20261218000002`)
+- Update `"Printer members and owners can read printer events"` on `public.printer_events` to check `pm.status = 'active'` (via `public.is_current_user_active_printer_member(printer_id)`) and `public.is_current_user_printer_owner(printer_id)`, and support `p_daemon_token` in `rpc_report_printer_event`.
+- Explicitly `REVOKE INSERT, UPDATE, DELETE ON public.print_jobs FROM authenticated` and `REVOKE INSERT, UPDATE ON public.printer_members FROM authenticated`, and ensure `service_role` has `GRANT ALL` across all `public` tables (`20261218000002`) plus `printed_at TIMESTAMPTZ` on `print_jobs`.
 - Enable RLS and revoke `PUBLIC, anon, authenticated` access on internal tables (`security_attempt_counters`, `storage_cleanup_queue`, `join_code_attempts`), granting `ALL` strictly to `service_role` and marking `handle_job_terminal_cleanup()` `SECURITY DEFINER`.
+- Restrict `public.profiles` `SELECT` strictly to `id = auth.uid()` and revoke `is_username_available` / `is_display_name_available` from `PUBLIC, anon, authenticated` (`20261218000001`).
+- Set `upsert: false` on `print-job-vault` browser uploads (`supabaseClient.ts`) so uploads stay strictly `INSERT`-only without requiring `SELECT`/`UPDATE` storage policies.
 
-### D. Cloudflare Workers (Static Assets) & Pages Compatibility
-- Add root `wrangler.jsonc` (`assets.directory = "./apps/web/dist"`, `not_found_handling = "single-page-application"`) for Cloudflare Workers Static Assets alongside `apps/web/public/_redirects` for Cloudflare Pages compatibility.
-- Both use root `.`, build command `npm run build`, and output directory `apps/web/dist`.
+### D. Cloudflare Workers (Static Assets) Deployment
+- Add root `wrangler.jsonc` (`name = "printit"`, `assets.directory = "./apps/web/dist"`, `not_found_handling = "single-page-application"`) and `apps/web/public/_headers` (CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
+- Do **not** include `apps/web/public/_redirects` with `/* /index.html 200`, as Cloudflare Workers Static Assets rejects it as an infinite loop (`code: 100324`) and already serves SPA fallbacks via `not_found_handling`.

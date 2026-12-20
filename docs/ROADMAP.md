@@ -1,6 +1,6 @@
 # PrintIt Post-v1 Feature Roadmap
 
-*Last updated: 2026-12-17*
+*Last updated: 2026-12-19*
 
 This document tracks planned post-v1 improvements intentionally deferred from the initial v1 release.
 
@@ -31,3 +31,10 @@ This document tracks planned post-v1 improvements intentionally deferred from th
 
 - **Current v1 State:** Uses Supabase Auth's built-in email service with Email + Password as primary login (and Magic Link fallback).
 - **Planned Enhancement:** Configure a dedicated SMTP provider (e.g., Resend or Brevo) in Supabase Auth with SPF/DKIM/DMARC records on a custom domain to remove Supabase's default rate caps and improve inbox placement for confirmation and password-reset emails.
+
+---
+
+## 4. Slow-Network Signed-URL Refresh & Owner Printer Management UI
+
+- **Signed-URL Refresh / Extended TTL:** Increase `SIGNED_URL_TTL_SECONDS` in `daemon-job-blobs` (from 60s to 180–300s) and/or add automatic re-signing on HTTP `400`/`403` in `worker.py` for large multi-file jobs over slow connections.
+- **Owner Printer Deletion & Cleanup UI:** Expose a "Remove Printer" action in `JoinPrinterModal.tsx` backed by the existing `"Owners can delete own printers"` RLS `DELETE` policy (useful when a printer laptop is re-paired to another account or retired).

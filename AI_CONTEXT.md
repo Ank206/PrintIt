@@ -1,6 +1,6 @@
 # AI_CONTEXT.md: PrintIt Project Overview
 
-*Last updated: 2026-12-18*
+*Last updated: 2026-12-19*
 
 ## 1. What is PrintIt?
 PrintIt is an **end-to-end encrypted remote printing system**. 
@@ -30,6 +30,7 @@ PrintIt/
 ├── AGENTS.md                   # Pointer for AI coding assistants
 ├── cloudprint-v1-agent-brief.md# Original product brief and requirements
 ├── docs/
+│   ├── ROADMAP.md                # Planned post-v1 features (Smart Polling, Push, SMTP)
 │   ├── architecture/
 │   │   ├── 01-system-overview.md
 │   │   ├── 02-data-model.md
@@ -53,9 +54,10 @@ PrintIt/
 ├── packages/
 │   └── shared/                 # Shared types, manifest schemas, layout geometry
 ├── apps/
-│   ├── web/                    # React + Vite PWA (Cloudflare Pages)
+│   ├── web/                    # React + Vite PWA (Cloudflare Workers / Pages)
 │   └── daemon/                 # Python 3.11+ printer service
-└── supabase/                   # Migrations, seeds, RLS policies, PostgreSQL RPCs
+├── wrangler.jsonc              # Cloudflare Workers Static Assets config
+└── supabase/                   # Migrations, Edge Functions, RLS, PostgreSQL RPCs
 ```
 
 ---
@@ -70,14 +72,14 @@ PrintIt/
 - **Phase 3, Milestone 4 (Job Pipeline & Encryption Engine):** COMPLETED (Hardened RPCs with caller authentication, libsodium E2EE, RAM composition, CUPS spooler, SQLite WAL journal, cross-language tests).
 - **Phase 3, Milestone 5 (Print UI & Interactive Preview):** COMPLETED (React + Vite PWA, horizontal bottom layout selector, true A4 preview, PDF tab, queue/cancel modal).
 - **Phase 3, Milestone 6 (Live Status & Notifications & UI QA Refinements):** COMPLETED (Supabase Realtime WebSockets, in-app toast card system, hardware error routing, Final Preview confirmation review screen with state preservation, long-press photo slot toolbar with border/center fit & 90° rotation, non-editable visual PDF document preview, mobile modal dynamic viewport scroll locking, Decision 0010 recorded; background Web Push & `send-web-push` Edge Function later removed in [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
-- **Phase 3, Milestone 7 (Hardening & Security Verification):** COMPLETED (pg_cron lease/TTL reconciliation, heartbeat offline detection, storage purge queue, join code rate limiting, test suite for threat cases, Decision 0014 recorded).
-- **Phase 3, Milestone 8 (Real-Printer Testing):** READY TO START (Physical hardware QA on Epson L380, tray empty / jam simulation, sleep recovery).
+- **Phase 3, Milestone 7 (Hardening & Security Verification):** COMPLETED (pg_cron lease/TTL reconciliation, heartbeat offline detection, storage purge queue, join code rate limiting, `printer_secrets` isolation, 5 Edge Functions, 80-bit fingerprints, per-device key pinning, strict `profiles`/`storage.objects` RLS, Decisions 0014, 0020 & 0021 recorded).
+- **Phase 3, Milestone 8 (Real-Printer Testing & Live Hosting):** IN PROGRESS (Web app live on Cloudflare Workers Static Assets; physical Epson L380 QA & E2E verification underway).
 
 ---
 
 ## 5. Working Rules for AI Agents
 1. **Never assume; ask.** If an edge case or requirement is unclear, ask before proceeding.
 2. **Docs first, code second.** Update documentation and decision records in the same change as the code.
-3. **No secrets in client or daemon.** Neither the web client nor the daemon ever receives the Supabase `service_role` key.
+3. **No secrets in client or daemon.** Neither the web client nor the daemon ever receives the Supabase `service_role` key or `JOIN_CODE_PEPPER`.
 4. **RAM-only decryption:** Ciphertext must never be decrypted onto disk—only in `/dev/shm`, wiped immediately.
-5. **Realtime is a hint:** Always keep a periodic polling fallback and reconcile on reconnect.
+5. **v1 Realtime & Future Roadmap:** v1 uses authenticated, user-scoped Realtime WebSockets in the web app (`realtime.ts`); Smart Polling and background Push Notifications are tracked for post-v1 in [docs/ROADMAP.md](file:///home/anush-kapoor/Documents/PrintIt/docs/ROADMAP.md).

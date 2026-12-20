@@ -34,6 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Node.js (for cross-language E2EE tests)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Build @printit/shared
+        run: |
+          npm ci
+          npm run build --workspace=@printit/shared
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -46,5 +57,7 @@ jobs:
           pip install -r apps/daemon/requirements.txt
 
       - name: Run Python Tests
+        env:
+          PYTHONPATH: apps/daemon
         run: |
           pytest apps/daemon

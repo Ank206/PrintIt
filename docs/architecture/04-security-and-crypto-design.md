@@ -1,6 +1,6 @@
 # Architecture 04: Security & Cryptography Design
 
-*Last updated: 2026-12-13*
+*Last updated: 2026-12-19*
 
 ## 1. Cryptographic Primitive Selection
 
@@ -8,26 +8,34 @@
 |---|---|---|
 | Asymmetric Key Wrapping | **X25519** sealed box (`crypto_box_seal`) | `libsodium-wrappers` (browser) / `PyNaCl` (daemon) |
 | Symmetric File & Manifest Encryption | **XChaCha20-Poly1305-IETF** (24-byte random nonce, 16-byte Poly1305 MAC) | `crypto_aead_xchacha20poly1305_ietf` |
-| Key Fingerprint Generation | **BLAKE2b** truncated to 10 characters (Crockford base32) | Formatted as `XXXX-XXXX-XX` |
-| Plaintext Integrity Verification | **SHA-256** | Web Crypto / Python `hashlib.sha256` |
-| Join Code Server Hash | **SHA-256** (`SHA256(fingerprint + ":" + secret)`) | Client (`@printit/shared`) + PostgreSQL (`pgcrypto` / native `sha256`), per [DDR 0015](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0015-pairing-bridge-and-daemon-identity.md) |
+| Key Fingerprint Generation | **BLAKE2b** (`RawEncoder`, `digest_size=10`, 80 bits) | 16 Crockford Base32 chars formatted as `XXXX-XXXX-XXXX-XXXX` |
+| Join Code Format | 12 random secret chars (60 bits) + 16 fingerprint chars (80 bits) | 28 Crockford Base32 chars (`O->0`, `I/L->1` typo-normalized) |
+| Plaintext Integrity Verification | **SHA-256** | `crypto.subtle` / `pureSha256Hex` + Python `hashlib.sha256` |
+| Join Code Server Verification | **HMAC-SHA256** (`HMAC(JOIN_CODE_PEPPER, UPPER(secret_12))`) | Deno Edge Functions (`confirm-pairing`, `join-printer`, `rotate-join-code`) |
+| Daemon Authentication | 256-bit `daemon_token` hashed with **SHA-256**, verified in constant time | `printer_secrets.auth_token_hash` |
 
 ---
 
 ## 2. Additional Authenticated Data (AAD) Construction
 
-To mathematically prevent attackers or compromised storage systems from moving ciphertext blobs between jobs or reassigning them to different printers (Security Case 3), every AEAD encryption and decryption call binds contextual AAD:
+To mathematically prevent attackers or compromised storage systems from moving ciphertext blobs between jobs or reassigning them to different printers (Threat Case 3), every AEAD encryption and decryption call binds contextual AAD:
 
 - **For Manifest:** `AAD = "printit:v1:manifest:" || jobId || ":" || printerId`
 - **For File Blob `i`:** `AAD = "printit:v1:file:" || jobId || ":" || printerId || ":" || i`
 
-Any tampering or alteration of `jobId` or `printerId` causes AEAD authentication decryption to fail with a tag mismatch.
+Any tampering or alteration of `jobId` or `printerId` causes AEAD decryption to fail with a tag mismatch.
 
 ---
 
-## 3. Encrypted Manifest Schema (`v1`)
+## 3. Per-Device Key Pinning (`keyPinning.ts`)
 
-The manifest is encrypted using the symmetric job key and contains all layout, crop, and file integrity data:
+1. At join time, the browser extracts the 16-char fingerprint from the 28-char join code (`saveExpectedFingerprint`), calls `join-printer`, and immediately verifies `computePublicKeyFingerprintFromBase64(public_key)` against the expected fingerprint.
+2. If the fingerprint mismatches, the browser automatically deletes its `pending_approval` membership row (`withdrawJoinRequest`) and aborts.
+3. On delayed owner approval or before every job encryption (`submitRealPrintJob`), `verifyPrinterKeyForDevice()` re-verifies the server-supplied `public_key` and `key_fingerprint` against the browser's `localStorage` pin (`printit-pinned-printer-keys-v1`). Unpinned new browsers must manually verify the 16-char fingerprint or 28-char join code before encrypting.
+
+---
+
+## 4. Encrypted Manifest Schema (`v1`)
 
 ```json
 {
@@ -46,14 +54,7 @@ The manifest is encrypted using the symmetric job key and contains all layout, c
     {
       "slotIndex": 0,
       "fileIndex": 0,
-      "crop": {
-        "x": 0.0,
-        "y": 0.0,
-        "width": 1.0,
-        "height": 1.0,
-        "rotation": 0,
-        "zoom": 1.0
-      }
+      "crop": { "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0, "rotation": 0, "zoom": 1.0 }
     }
   ],
   "files": [
@@ -71,32 +72,26 @@ The manifest is encrypted using the symmetric job key and contains all layout, c
 
 ---
 
-## 4. Daemon Processing & In-RAM Verification Pipeline
+## 5. Daemon Processing & In-RAM Verification Pipeline
 
 ```mermaid
 graph TD
-    A["Download Encrypted Blobs from Storage to /dev/shm"] --> B["Unwrap Job Key via X25519 Private Key in RAM"]
-    B --> C["Decrypt Manifest with XChaCha20-Poly1305 + AAD"]
-    C --> D{"Manifest Schema & AAD Valid?"}
-    D -- No --> E["Abort: Log integrity failure, wipe /dev/shm, status: failed"]
-    D -- Yes --> F["Decrypt File Blobs into /dev/shm with AAD"]
-    F --> G{"Calculated SHA-256 == Manifest Hash?"}
-    G -- No --> E
-    G -- Yes --> H["Validate Image Dimensions & Sanity Checks"]
-    H --> I["Compose Layout & Footer Margin Stamp in RAM"]
-    I --> J["Pipe to CUPS (lp -d <printer> -t <jobId>)"]
-    J --> K["Immediately overwrite & unlink files in /dev/shm"]
+    A["Request 60s Signed URLs from daemon-job-blobs"] --> B["Download Ciphertexts into RAM"]
+    B --> C["Unwrap Job Key via X25519 Private Key (0600) in RAM"]
+    C --> D["Decrypt Manifest with XChaCha20-Poly1305 + AAD"]
+    D --> E{"Manifest Schema & AAD Valid?"}
+    E -- No --> F["Abort: Wipe /dev/shm, mark failed, purge blobs"]
+    E -- Yes --> G["Decrypt File Blobs in RAM with AAD"]
+    G --> H{"Calculated SHA-256 == Manifest Hash?"}
+    H -- No --> F
+    H -- Yes --> I["Compose A4 Layout & Footer Margin Stamp in RAM"]
+    I --> J["Write temporarily to /dev/shm & spool via CUPS lp"]
+    J --> K["Unlink /dev/shm PDF in finally & purge storage blobs"]
 ```
 
 ---
 
-## 5. Storage & Spool Sanitation Policy
-1. **Linux `/dev/shm`:** Plaintext exists only in tmpfs RAM.
-2. **CUPS Configuration:**
-   - In `/etc/cups/cupsd.conf`:
-     ```
-     PreserveJobFiles No
-     PreserveJobHistory No
-     ```
-   - Prevents CUPS from leaving rasterized plaintext files in `/var/spool/cups/`.
-3. **Cloud Storage API:** Automated immediate purge upon terminal state (`printed` or `cancelled`).
+## 6. Storage & Key Permission Policy
+1. **Linux Host Keys:** `save_private_key()` and `save_daemon_config()` create files atomically via `os.open(..., 0o600)` inside a `0700` directory; `worker.py` enforces `load_private_key()` on startup.
+2. **Linux `/dev/shm` & CUPS:** Plaintext exists only in tmpfs RAM; CUPS should configure `PreserveJobFiles No` and `PreserveJobHistory No`.
+3. **Cloud Storage (`print-job-vault`):** Private bucket with `INSERT`-only policy for `authenticated` (`upsert: false`, `jobs/<auth.uid()>/...`). Immediate blob purge on terminal state (`printed`, `failed`, `cancelled`) via `daemon-job-blobs` / `cancel-print-job`.
