@@ -6,7 +6,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from printit_daemon.setup import run_setup, rotate_join_code, save_daemon_config
+from printit_daemon.setup import (
+    run_setup,
+    rotate_join_code,
+    save_daemon_config,
+    print_cups_spool_hardening_notice,
+    _parse_preserve_job_files,
+)
 
 
 class TestDaemonSetup(unittest.TestCase):
@@ -57,6 +63,36 @@ class TestDaemonSetup(unittest.TestCase):
             self.assertTrue(updated_cfg["join_code"].endswith("VHWK-9YCJ-9ENZ-T5G8"))
             self.assertNotEqual(updated_cfg["join_code"], "AAAA-BBBB-CCCC-VHWK-9YCJ-9ENZ-T5G8")
 
+    def test_cups_spool_hardening_notice_never_modifies_file_when_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            conf = Path(tmp_dir) / "cupsd.conf"
+            original = "# Default CUPS config\nPreserveJobFiles 86400\n"
+            conf.write_text(original, encoding="utf-8")
+
+            with patch("subprocess.run") as mock_subproc:
+                hardened = print_cups_spool_hardening_notice(conf)
+
+            self.assertFalse(hardened)
+            self.assertEqual(conf.read_text(encoding="utf-8"), original)
+            mock_subproc.assert_not_called()
+
+    def test_cups_spool_hardening_notice_returns_true_when_already_no(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            conf = Path(tmp_dir) / "cupsd.conf"
+            conf.write_text("# PreserveJobFiles Yes\nPreserveJobFiles No\n", encoding="utf-8")
+
+            self.assertEqual(_parse_preserve_job_files(conf.read_text(encoding="utf-8")), "No")
+            self.assertTrue(print_cups_spool_hardening_notice(conf))
+
+    def test_cups_spool_hardening_notice_handles_permission_error_gracefully(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            conf = Path(tmp_dir) / "cupsd.conf"
+            conf.write_text("PreserveJobFiles 86400\n", encoding="utf-8")
+
+            with patch.object(Path, "read_text", side_effect=PermissionError("denied")):
+                hardened = print_cups_spool_hardening_notice(conf)
+
+            self.assertFalse(hardened)
 
 if __name__ == "__main__":
     unittest.main()

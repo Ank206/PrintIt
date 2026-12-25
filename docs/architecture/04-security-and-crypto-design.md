@@ -91,7 +91,8 @@ graph TD
 
 ---
 
-## 6. Storage & Key Permission Policy
+## 6. Storage, Spool & Host Hardening Boundaries
 1. **Linux Host Keys:** `save_private_key()` and `save_daemon_config()` create files atomically via `os.open(..., 0o600)` inside a `0700` directory; `worker.py` enforces `load_private_key()` on startup.
-2. **Linux `/dev/shm` & CUPS:** Plaintext exists only in tmpfs RAM; CUPS should configure `PreserveJobFiles No` and `PreserveJobHistory No`.
-3. **Cloud Storage (`print-job-vault`):** Private bucket with `INSERT`-only policy for `authenticated` (`upsert: false`, `jobs/<auth.uid()>/...`). Immediate blob purge on terminal state (`printed`, `failed`, `cancelled`) via `daemon-job-blobs` / `cancel-print-job`.
+2. **Daemon Staging (`/dev/shm`):** The daemon decrypts into memory, writes the composed PDF only to `/dev/shm/printit_<jobId>.pdf`, and unlinks it in `finally:`. Note that `/dev/shm` (`tmpfs`) and Python heap buffers remain swappable by the Linux kernel under memory pressure unless swap is disabled (`swapoff`) or encrypted (LUKS).
+3. **CUPS Spool Reality (`/var/spool/cups`):** Submitting via `lp` hands a copy of the composed PDF to `cupsd` under `/var/spool/cups/`. Modern CUPS defaults to `PreserveJobFiles 86400` (**24-hour disk retention after printing**), and even with `PreserveJobFiles No`, CUPS writes the queued file to `/var/spool/cups/` until printing completes unless `/var/spool/cups` itself is mounted on `tmpfs`/`ramfs`. PrintIt runs unprivileged, never asks for `sudo`, and never edits system CUPS files—instead, `python3 -m printit_daemon.setup` prints a read-only advisory explaining `PreserveJobFiles No` and its system-wide tradeoff so operators can configure `/etc/cups/cupsd.conf` themselves (alongside full-disk + swap encryption / `swapoff` and optional `tmpfs` on `/var/spool/cups`).
+4. **Cloud Storage (`print-job-vault`):** Private bucket with `INSERT`-only policy for `authenticated` (`upsert: false`, `jobs/<auth.uid()>/...`). Immediate blob purge on terminal state (`printed`, `failed`, `cancelled`) via `daemon-job-blobs` / `cancel-print-job`.

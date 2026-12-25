@@ -735,7 +735,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <span>Zero-Knowledge Architecture</span>
           </div>
           <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '4px', lineHeight: 1.4 }}>
-            Documents are encrypted in your browser with libsodium (XChaCha20-Poly1305) and decrypted only in RAM inside the printer daemon.
+            Documents are encrypted in your browser with libsodium (XChaCha20-Poly1305) and decrypted only on your paired printer host before spooling to CUPS.
           </p>
         </div>
 

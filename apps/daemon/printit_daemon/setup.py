@@ -4,6 +4,7 @@ Implements the hardened RFC 8628 Device Pairing Flow and 28-character Join Code 
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -32,6 +33,7 @@ from printit_daemon.edge_client import (
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "printit"
 DEFAULT_KEY_FILE = DEFAULT_CONFIG_DIR / "keys" / "printer.key"
 DEFAULT_CONFIG_FILE = DEFAULT_CONFIG_DIR / "config.json"
+CUPSD_CONF_PATH = Path("/etc/cups/cupsd.conf")
 
 
 def check_cups_printers() -> list[str]:
@@ -80,6 +82,59 @@ def save_daemon_config(config_data: Dict[str, Any], config_path: Path = DEFAULT_
 
     os.chmod(tmp_file, 0o600)
     tmp_file.replace(config_path)
+
+
+def _parse_preserve_job_files(conf_text: str) -> Optional[str]:
+    """Returns the active PreserveJobFiles value in cupsd.conf, or None if unset."""
+    current: Optional[str] = None
+    for line in conf_text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = re.match(r"^PreserveJobFiles\s+(\S+)", stripped, re.IGNORECASE)
+        if match:
+            current = match.group(1)
+    return current
+
+
+def print_cups_spool_hardening_notice(cupsd_conf_path: Path = CUPSD_CONF_PATH) -> Optional[bool]:
+    """
+    Checks /etc/cups/cupsd.conf read-only (never invokes sudo or modifies system files).
+    Prints clear manual instructions and tradeoffs if PreserveJobFiles is not set to No.
+    Returns True if already hardened, False if advisory printed, None if file not present.
+    """
+    if not cupsd_conf_path.exists():
+        return None
+
+    current_val: Optional[str] = None
+    try:
+        current_text = cupsd_conf_path.read_text(encoding="utf-8")
+        current_val = _parse_preserve_job_files(current_text)
+        if current_val and current_val.lower() in ("no", "off", "0"):
+            print("[*] CUPS PreserveJobFiles is set to No (host spool retention hardened).")
+            return True
+    except PermissionError:
+        current_val = None
+
+    print("\n" + "-" * 66)
+    print(" OPTIONAL HOST HARDENING NOTE: CUPS Spool Retention")
+    print("-" * 66)
+    print(" By default, CUPS keeps printed spool files in /var/spool/cups/ for 24h")
+    if current_val:
+        print(f" (detected in {cupsd_conf_path}: PreserveJobFiles {current_val}).")
+    else:
+        print(f" unless configured otherwise in {cupsd_conf_path}.")
+    print(" PrintIt never asks for sudo or modifies system CUPS files.")
+    print("")
+    print(" If you want CUPS to delete printed payloads right after printing:")
+    print(f"   1. Edit {cupsd_conf_path} as root and set: PreserveJobFiles No")
+    print("   2. Restart CUPS: sudo systemctl restart cups")
+    print("")
+    print(" Tradeoff: This applies system-wide to CUPS on this laptop — ALL other")
+    print(" documents printed outside PrintIt will also not be saved in")
+    print(" /var/spool/cups/ for CUPS reprints. You can safely skip this if unsure.")
+    print("-" * 66)
+    return False
 
 
 def rotate_join_code(
@@ -180,6 +235,8 @@ def run_setup(
     print(f"[*] Target Printer: {selected_printer}")
     if detected_printers:
         print(f"[*] Detected local CUPS printers: {', '.join(detected_printers)}")
+        if not dry_run:
+            print_cups_spool_hardening_notice()
     else:
         print("[!] Warning: No active local CUPS printers detected. Running in mock/preview mode.")
 

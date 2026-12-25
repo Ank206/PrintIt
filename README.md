@@ -7,7 +7,7 @@
 
 > **PrintIt** is a zero-knowledge, end-to-end encrypted (E2EE) remote printing system. Users can upload photos and PDF documents from their mobile phones, tablets, or laptops, customize print layouts with interactive gesture controls (drag, pinch-to-zoom, rotate, fit-to-center/border), and send jobs to a physical printer connected to a remote Linux machine.
 >
-> **Core Security Guarantee:** Cloud infrastructure (Supabase PostgreSQL database and private `print-job-vault` storage bucket) **never holds readable plaintext files or decryption keys**. Files are encrypted client-side in the browser WebAssembly runtime, decrypted exclusively in Linux RAM (`/dev/shm`), printed via CUPS, and immediately purged from cloud storage.
+> **Core Security Guarantee:** Cloud infrastructure (Supabase PostgreSQL database and private `print-job-vault` storage bucket) **never holds readable plaintext files or decryption keys**. Files are encrypted client-side in the browser WebAssembly runtime, decrypted on the paired Linux printer host inside `/dev/shm` before CUPS spooling, and immediately purged from cloud storage. See [Security Boundaries & Known Limitations](#security-boundaries--known-limitations) for host-level CUPS spool and swap considerations.
 
 ---
 
@@ -18,7 +18,8 @@
    - [High-Level Component Topology](#high-level-component-topology)
    - [End-to-End Job Lifecycle & Cryptographic Sequence](#end-to-end-job-lifecycle--cryptographic-sequence)
    - [Cryptographic Primitives & Key Management](#cryptographic-primitives--key-management)
-   - [RAM-Only Decryption & Defense-in-Depth](#ram-only-decryption--defense-in-depth)
+   - [Security Boundaries & Known Limitations](#security-boundaries--known-limitations)
+   - [RAM-Only Staging & Host Hardening](#ram-only-staging--host-hardening)
 3. [Codebase Navigation & Directory Map](#3-codebase-navigation--directory-map)
 4. [Design Decision Records (DDRs) Quick Reference](#4-design-decision-records-ddrs-quick-reference)
 5. [Local Development & Setup Guide](#5-local-development--setup-guide)
@@ -39,6 +40,15 @@
 * **Peppered 28-Char Join Codes & Approval Queue:** 28-character Crockford Base32 join codes (`12 random secret chars + 16 fingerprint chars`), hashed with external `HMAC-SHA256(JOIN_CODE_PEPPER, secret_12)` inside Deno Edge Functions, protected by user/IP rate limits and an owner approval queue (`pending_approval` → `active`).
 * **Private Blob Vault & Signed-URL Broker:** `print-job-vault` is completely private (`authenticated` users only have `INSERT` under `jobs/<auth.uid()>/...`). The daemon fetches ciphertexts via 60-second signed URLs minted by `daemon-job-blobs` after constant-time `daemon_token` verification.
 * **Reliable Spooling & Resilient Journaling:** Python 3.11+ daemon with atomic `FOR UPDATE SKIP LOCKED` leasing (`5-minute` leases), local SQLite WAL journal (`0600`), CUPS spooling (`lp`, `lpstat`), hardware event reporting, and user-scoped Supabase Realtime WebSocket toasts.
+
+### Security Boundaries & Known Limitations
+
+PrintIt's zero-knowledge guarantee applies strictly to **cloud infrastructure and network transport** (Supabase DB, Storage, and Edge Functions never see plaintext documents, filenames, or job keys). On the **local printer host**, the following OS and CUPS behaviors apply unless you harden the host:
+
+1. **CUPS Spool Disk Retention (`/var/spool/cups`):** The daemon decrypts into `/dev/shm` and unlinks its temporary PDF immediately in `finally:`, **but** submitting the job via `lp` hands a copy to `cupsd` under `/var/spool/cups/`. Modern CUPS defaults to `PreserveJobFiles 86400` (**retaining spooled documents on disk for 24 hours**), and even with `PreserveJobFiles No`, CUPS writes the queued file to `/var/spool/cups/` until printing completes unless that directory is mounted on `tmpfs`/`ramfs`.
+2. **Linux Swap & `tmpfs` Swappability:** `/dev/shm` (`tmpfs`) and Python heap buffers (`bytes`, `io.BytesIO`, Pillow `Image`) can be paged out to disk swap by the Linux kernel under memory pressure unless swap is disabled (`swapoff`) or encrypted (LUKS).
+3. **Trusted Printer Host & Output Tray:** PrintIt does not protect against a compromised/root attacker on the physical printer laptop or someone picking sheets up from the physical tray.
+4. **Operational Metadata & Web Host Trust:** Cloud DB rows still store non-content metadata (`printer_id`, `user_id`, `owner_snapshot_name`, optional `owner_snapshot_phone`, ciphertext sizes, timestamps). Browser encryption depends on trusted static bundle delivery (Cloudflare + `_headers` CSP) and `localStorage` for per-device key pinning (`keyPinning.ts`).
 
 ---
 
@@ -161,12 +171,13 @@ sequenceDiagram
 
 ---
 
-### RAM-Only Decryption & Defense-in-Depth
+### RAM-Only Staging & Host Hardening
 
-1. **Zero-Disk Invariant:** Plaintext files and decrypted PDFs exist strictly within `/dev/shm` (Linux shared-memory RAM filesystem) or in-memory buffers, unlinked immediately in `finally`.
-2. **Strict `0600` Key Enforcement:** Private keys are written atomically (`os.open(..., 0o600)`) to `~/.config/printit/keys/printer.key` in a `0700` directory, and `worker.py` refuses to start via `load_private_key()` if permissions are loose.
-3. **Zero `anon` Exposure & Isolated Secrets:** `anon` has zero table privileges across all `public` tables. `printer_secrets`, `security_attempt_counters`, `storage_cleanup_queue`, and `join_code_attempts` are isolated from both `anon` and `authenticated`. `public.profiles` `SELECT` is restricted to `id = auth.uid()`.
-4. **Scoped Daemon Identity:** The daemon authenticates with its `VITE_SUPABASE_PUBLISHABLE_KEY` / `ANON_KEY` plus a per-printer `daemon_token` verified against `printer_secrets.auth_token_hash`. It never holds `service_role`.
+1. **Daemon Staging (`/dev/shm`):** The daemon decrypts blobs in Python memory, writes the composed PDF only to `/dev/shm/printit_<jobId>.pdf` (shared-memory `tmpfs`), and unlinks it immediately inside `finally:` once `lp` returns. Note that `tmpfs` and Python heap buffers remain swappable by the OS unless swap is encrypted or disabled, and CUPS maintains its own spool in `/var/spool/cups/`.
+2. **Recommended Linux Host Hardening (User-Managed):** PrintIt runs unprivileged, never asks for `sudo`, and never modifies `/etc/cups/cupsd.conf`. During `python3 -m printit_daemon.setup`, the CLI prints an advisory if `PreserveJobFiles` is not `No` and explains the global tradeoff (all print jobs on that laptop—not just PrintIt—will no longer be kept in `/var/spool/cups/` for CUPS re-printing). If you accept that tradeoff, you can manually set `PreserveJobFiles No` in `/etc/cups/cupsd.conf` and restart `cups`, enable full-disk + swap encryption (LUKS) or disable swap, and optionally mount `/var/spool/cups` on `tmpfs`.
+3. **Strict `0600` Key Enforcement:** Private keys are written atomically (`os.open(..., 0o600)`) to `~/.config/printit/keys/printer.key` in a `0700` directory, and `worker.py` refuses to start via `load_private_key()` if permissions are loose.
+4. **Zero `anon` Exposure & Isolated Secrets:** `anon` has zero table privileges across all `public` tables. `printer_secrets`, `security_attempt_counters`, `storage_cleanup_queue`, and `join_code_attempts` are isolated from both `anon` and `authenticated`. `public.profiles` `SELECT` is restricted to `id = auth.uid()`.
+5. **Scoped Daemon Identity:** The daemon authenticates with its `VITE_SUPABASE_PUBLISHABLE_KEY` / `ANON_KEY` plus a per-printer `daemon_token` verified against `printer_secrets.auth_token_hash`. It never holds `service_role`.
 
 ---
 
@@ -302,7 +313,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
 VITE_PRINTIT_STORAGE_BUCKET=print-job-vault
 ```
 
-Verify CUPS is running:
+Verify CUPS is running (`python3 -m printit_daemon.setup` prints a read-only advisory if `PreserveJobFiles` isn't `No`, without asking for `sudo`, so you can decide whether to edit `/etc/cups/cupsd.conf` yourself):
 
 ```bash
 lpstat -r   # scheduler is running

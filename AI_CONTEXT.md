@@ -4,7 +4,7 @@
 
 ## 1. What is PrintIt?
 PrintIt is an **end-to-end encrypted remote printing system**. 
-Users can upload photos and documents from their mobile devices or laptops, choose custom layouts (1-on-1, 2-on-1, 3-on-1, 4-on-1 on A4), preview them interactively, and send jobs to a remote physical printer. A background Python daemon running on a Linux machine attached to a USB printer (tested with Epson L380 via CUPS) claims jobs, decrypts files exclusively in RAM (`/dev/shm`), composes the layout, and prints.
+Users can upload photos and documents from their mobile devices or laptops, choose custom layouts (1-on-1, 2-on-1, 3-on-1, 4-on-1 on A4), preview them interactively, and send jobs to a remote physical printer. A background Python daemon running on a Linux machine attached to a USB printer (tested with Epson L380 via CUPS) claims jobs, decrypts files in memory / `/dev/shm`, composes the layout, and spools to CUPS.
 
 At no point does the database or cloud storage ever hold readable plaintext files.
 
@@ -81,5 +81,5 @@ PrintIt/
 1. **Never assume; ask.** If an edge case or requirement is unclear, ask before proceeding.
 2. **Docs first, code second.** Update documentation and decision records in the same change as the code.
 3. **No secrets in client or daemon.** Neither the web client nor the daemon ever receives the Supabase `service_role` key or `JOIN_CODE_PEPPER`.
-4. **RAM-only decryption:** Ciphertext must never be decrypted onto disk—only in `/dev/shm`, wiped immediately.
+4. **Daemon staging & host boundary:** Daemon code must decrypt only into memory / `/dev/shm` and unlink temp files in `finally:`; note that CUPS (`/var/spool/cups/`) and swappable memory depend on Linux host hardening (`PreserveJobFiles No`, encrypted swap / `swapoff`).
 5. **v1 Realtime & Future Roadmap:** v1 uses authenticated, user-scoped Realtime WebSockets in the web app (`realtime.ts`); Smart Polling and background Push Notifications are tracked for post-v1 in [docs/ROADMAP.md](file:///home/anush-kapoor/Documents/PrintIt/docs/ROADMAP.md).

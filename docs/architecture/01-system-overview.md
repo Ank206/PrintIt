@@ -105,7 +105,8 @@ sequenceDiagram
 ---
 
 ## 4. Architectural Boundaries
-1. **Zero-Knowledge Cloud:** The backend database and storage never observe plaintext photos, documents, layout details, or job keys.
-2. **Outbound Only:** The printer daemon never listens on public ports. It establishes outbound HTTPS connections to Supabase (`rpc_claim_next_job` polling + Edge Function blob broker).
-3. **No Admin Keys on Client or Daemon:** Neither the web app nor the Python daemon holds `SUPABASE_SERVICE_ROLE_KEY` or `JOIN_CODE_PEPPER`.
-4. **Hardware Independence:** The daemon interacts with standard CUPS CLI commands (`lp`, `lpstat`, `cancel`), supporting Epson L380 and any CUPS-compatible printer.
+1. **Zero-Knowledge Cloud:** The backend database and storage never observe plaintext photos, documents, layout details, or job keys (non-content operational metadata such as job IDs, timestamps, and optional snapshot display name/phone remain in `print_jobs`).
+2. **Trusted Printer Host Boundary:** The daemon decrypts in memory / `/dev/shm` and unlinks temporary PDFs immediately, but CUPS (`/var/spool/cups/`) and Linux swap (`/dev/shm` `tmpfs`) can touch disk unless the operator hardens the host (`PreserveJobFiles No`, encrypted swap / `swapoff`, and optionally `tmpfs` on `/var/spool/cups`).
+3. **Outbound Only:** The printer daemon never listens on public ports. It establishes outbound HTTPS connections to Supabase (`rpc_claim_next_job` polling + Edge Function blob broker).
+4. **No Admin Keys on Client or Daemon:** Neither the web app nor the Python daemon holds `SUPABASE_SERVICE_ROLE_KEY` or `JOIN_CODE_PEPPER`.
+5. **Hardware Independence:** The daemon interacts with standard CUPS CLI commands (`lp`, `lpstat`, `cancel`), supporting Epson L380 and any CUPS-compatible printer.
