@@ -280,12 +280,14 @@ npx supabase functions deploy confirm-pairing join-printer rotate-join-code daem
 cp apps/web/.env.example apps/web/.env
 ```
 
-Edit `apps/web/.env`:
+Edit `apps/web/.env` (matching [apps/web/.env.example](apps/web/.env.example)):
 
 ```ini
 VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
+VITE_SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
 ```
+
+*(You may also use `VITE_SUPABASE_PUBLISHABLE_KEY` instead of `VITE_SUPABASE_ANON_KEY` — the web client accepts both.)*
 
 Start the Vite dev server (runs on port `3000`):
 
@@ -305,12 +307,13 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `apps/daemon/.env`:
+Edit `apps/daemon/.env` (matching [apps/daemon/.env.example](apps/daemon/.env.example)):
 
 ```ini
-VITE_SUPABASE_URL=https://<your-project-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=<your-publishable-or-anon-key>
-VITE_PRINTIT_STORAGE_BUCKET=print-job-vault
+SUPABASE_URL=https://<your-project-ref>.supabase.co
+SUPABASE_ANON_KEY=<your-publishable-or-anon-key>
+# Optional (defaults to print-job-vault):
+# PRINTIT_STORAGE_BUCKET=print-job-vault
 ```
 
 Verify CUPS is running (`python3 -m printit_daemon.setup` prints a read-only advisory if `PreserveJobFiles` isn't `No`, without asking for `sudo`, so you can decide whether to edit `/etc/cups/cupsd.conf` yourself):
@@ -344,8 +347,34 @@ python3 -m printit_daemon.setup --rotate-code
 
 ### 6. Running the Daemon Worker
 
+Run from inside `apps/daemon` with your virtualenv active (or set `PYTHONPATH=apps/daemon` from the repo root):
+
 ```bash
 python3 -m printit_daemon.worker
+```
+
+To run the daemon in the background on Linux without `sudo`, you can create a user-level `systemd` unit at `~/.config/systemd/user/printit-daemon.service`:
+
+```ini
+[Unit]
+Description=PrintIt E2EE Printer Daemon
+After=network-online.target cups.service
+
+[Service]
+WorkingDirectory=/path/to/PrintIt/apps/daemon
+ExecStart=/path/to/PrintIt/apps/daemon/.venv/bin/python -m printit_daemon.worker
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+```
+
+Then enable and start it:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now printit-daemon.service
 ```
 
 ---
