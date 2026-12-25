@@ -376,6 +376,12 @@ pytest apps/daemon
 
 ---
 
+## Contributing
+
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, security invariants, and required CI checks before opening a pull request.
+
+---
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see the [LICENSE](LICENSE) file for details.
