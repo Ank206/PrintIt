@@ -5,7 +5,7 @@
 [![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-> **PrintIt** is a zero-knowledge, end-to-end encrypted (E2EE) remote printing system. Users can upload photos and PDF documents from their mobile phones, tablets, or laptops, customize print layouts with interactive gesture controls (drag, pinch-to-zoom, rotate, fit-to-center/border), and send jobs to a physical printer connected to a remote Linux machine.
+> **PrintIt** is a zero-knowledge, end-to-end encrypted (E2EE) remote printing system. Users can upload photos from their mobile phones, tablets, or laptops, customize A4 print layouts with interactive gesture controls (drag, pinch-to-zoom, rotate, fit-to-center/border), and send jobs to a physical printer connected to a remote Linux machine. *(Note: The **v1 release supports photo/image printing only** — end-to-end PDF document printing is not supported in v1.)*
 >
 > **Core Security Guarantee:** Cloud infrastructure (Supabase PostgreSQL database and private `print-job-vault` storage bucket) **never holds readable plaintext files or decryption keys**. Files are encrypted client-side in the browser WebAssembly runtime, decrypted on the paired Linux printer host inside `/dev/shm` before CUPS spooling, and immediately purged from cloud storage. See [Security Boundaries & Known Limitations](#security-boundaries--known-limitations) for host-level CUPS spool and swap considerations.
 
@@ -34,7 +34,7 @@
 * **80-Bit Fingerprints & Per-Device Key Pinning:** Every printer X25519 public key generates a 16-character (80-bit) BLAKE2b `RawEncoder` fingerprint (`XXXX-XXXX-XXXX-XXXX`). Browsers verify and pin the printer's public key per user and device in `localStorage` ([keyPinning.ts](apps/web/src/utils/keyPinning.ts)) before encrypting any job.
 * **Interactive WYSIWYG A4 Canvas:** Real-time preview with 1-on-1, 2-on-1, 3-on-1, and 4-on-1 photo grid layouts. Touch gestures allow smooth pan, pinch-to-zoom, 90° rotation, and aspect ratio fitting (`cover` vs `contain`).
 * **300 DPI Client-Side Slot Baking:** Images are rasterized to exact 300 DPI target millimeter dimensions on an off-screen HTML5 `<canvas>` before encryption ([imageBaker.ts](apps/web/src/utils/imageBaker.ts)).
-* **Document Printing:** PDF printing with client-side page rendering (via `pdfjs-dist` inline worker).
+* **v1 Scope — Images Only (No PDF Printing Yet):** The web UI includes a client-side PDF preview (`pdfjs-dist` inline worker), **but end-to-end PDF printing is not supported in v1**. The v1 Linux daemon only decodes and composes raster image jobs via Pillow (`1-on-1` to `4-on-1` A4 layouts); submitting a `.pdf` document will fail during daemon composition until post-v1 native PDF spooling is added.
 * **Email + Password Auth & Magic Link Fallback:** Mandatory email confirmation on sign-up, password reset recovery (`PASSWORD_RECOVERY`), and passwordless Magic Link fallback ([LoginScreen.tsx](apps/web/src/components/LoginScreen.tsx)).
 * **Hardened RFC 8628 Pairing Flow:** Dual-code pairing (256-bit secret `device_code` held by CLI, 8-char `user_code` entered on web, 16-char fingerprint verification, and interactive terminal reverse confirmation) finalized via the `confirm-pairing` Edge Function.
 * **Peppered 28-Char Join Codes & Approval Queue:** 28-character Crockford Base32 join codes (`12 random secret chars + 16 fingerprint chars`), hashed with external `HMAC-SHA256(JOIN_CODE_PEPPER, secret_12)` inside Deno Edge Functions, protected by user/IP rate limits and an owner approval queue (`pending_approval` → `active`).
@@ -49,6 +49,9 @@ PrintIt's zero-knowledge guarantee applies strictly to **cloud infrastructure an
 2. **Linux Swap & `tmpfs` Swappability:** `/dev/shm` (`tmpfs`) and Python heap buffers (`bytes`, `io.BytesIO`, Pillow `Image`) can be paged out to disk swap by the Linux kernel under memory pressure unless swap is disabled (`swapoff`) or encrypted (LUKS).
 3. **Trusted Printer Host & Output Tray:** PrintIt does not protect against a compromised/root attacker on the physical printer laptop or someone picking sheets up from the physical tray.
 4. **Operational Metadata & Web Host Trust:** Cloud DB rows still store non-content metadata (`printer_id`, `user_id`, `owner_snapshot_name`, optional `owner_snapshot_phone`, ciphertext sizes, timestamps). Browser encryption depends on trusted static bundle delivery (Cloudflare + `_headers` CSP) and `localStorage` for per-device key pinning (`keyPinning.ts`).
+5. **v1 Feature Limitation (No PDF Printing):** Only photo/image jobs print end-to-end in v1; PDF uploads are not yet supported by the daemon's Pillow-based composer.
+
+> **Heads-up (Single Board Computers / Low-Memory Hardware):** PrintIt has **not** yet been tested on a Single Board Computer (SBC) or benchmarked for peak RAM usage. On low-memory boards, Pillow image composition and vendor CUPS drivers can cause out-of-memory crashes, freezes, or heavy swapping that wears out microSD cards. Check your board's **RAM, CPU architecture, and swap** before deploying — if you test it on an SBC, please share your board specs and results in a GitHub Issue or Discussion!
 
 ---
 
@@ -298,6 +301,8 @@ npm run dev
 ---
 
 ### 4. Linux Printer Daemon Setup
+
+> **Heads-up before running on an SBC:** I haven't tested PrintIt on a Single Board Computer (SBC) yet, or measured its peak RAM use. On low-memory boards, Pillow image processing and vendor CUPS drivers could cause out-of-memory crashes, freezes, or heavy swapping that wears out your SD card. Check your **RAM, CPU architecture, and swap** first — and if you try it on an SBC, please open a GitHub Issue/Discussion with your board specs and results!
 
 ```bash
 cd apps/daemon
