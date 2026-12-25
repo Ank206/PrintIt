@@ -3,7 +3,7 @@
 [![PrintIt CI](https://github.com/anush-kapoor/PrintIt/actions/workflows/ci.yml/badge.svg)](https://github.com/anush-kapoor/PrintIt/actions/workflows/ci.yml)
 [![Node Version](https://img.shields.io/badge/node-22.x-green.svg)](https://nodejs.org/)
 [![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 > **PrintIt** is a zero-knowledge, end-to-end encrypted (E2EE) remote printing system. Users can upload photos and PDF documents from their mobile phones, tablets, or laptops, customize print layouts with interactive gesture controls (drag, pinch-to-zoom, rotate, fit-to-center/border), and send jobs to a physical printer connected to a remote Linux machine.
 >
@@ -378,4 +378,6 @@ pytest apps/daemon
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+This project is licensed under the **GNU General Public License v3.0 (`GPL-3.0`)** — see the [LICENSE](LICENSE) file for details.
+
+> PrintIt is distributed in the hope that it will be useful, **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE, and with no liability for any loss of data or damages arising from use of the software (see Sections 15 and 16 of [LICENSE](LICENSE)). Any modified or redistributed versions must retain attribution and be released under GPLv3.
