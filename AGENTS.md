@@ -1,6 +1,6 @@
 # Agent Instructions & Guidelines
 
-All AI agents and assistants working in this repository must first read [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md) and [cloudprint-v1-agent-brief.md](file:///home/anush-kapoor/Documents/PrintIt/cloudprint-v1-agent-brief.md) before writing code or making architectural changes.
+All AI agents and assistants working in this repository must first read [AI_CONTEXT.md](AI_CONTEXT.md) and [cloudprint-v1-agent-brief.md](cloudprint-v1-agent-brief.md) before writing code or making architectural changes.
 
 ## Core Rules:
 1. Review all architectural decisions in `docs/decisions/` before proposing new approaches.

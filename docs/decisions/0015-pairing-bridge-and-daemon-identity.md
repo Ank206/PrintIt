@@ -3,7 +3,7 @@
 - **Status:** AGREED
 - **Date:** 2026-10-12
 - **Decided by:** Lead Engineer & Project Owner
-- **Reference:** [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md), [DDR 0006](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0006-daemon-pairing-flow.md), [DDR 0007](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0007-printer-membership-flow.md)
+- **Reference:** [AI_CONTEXT.md](../../AI_CONTEXT.md), [DDR 0006](0006-daemon-pairing-flow.md), [DDR 0007](0007-printer-membership-flow.md)
 
 ---
 

@@ -3,7 +3,7 @@
 - **Status:** AGREED
 - **Date:** 2026-10-13
 - **Decided by:** Lead Engineer & Project Owner
-- **Reference:** [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md), [DDR 0012](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0012-photo-edit-mode-and-gesture-isolation.md), [DDR 0013](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0013-photo-edit-mode-user-story-and-gesture-architecture.md), [DDR 0017](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0017-lan-over-http-dev-testing-and-tunneling.md)
+- **Reference:** [AI_CONTEXT.md](../../AI_CONTEXT.md), [DDR 0012](0012-photo-edit-mode-and-gesture-isolation.md), [DDR 0013](0013-photo-edit-mode-user-story-and-gesture-architecture.md), [DDR 0017](0017-lan-over-http-dev-testing-and-tunneling.md)
 
 ---
 

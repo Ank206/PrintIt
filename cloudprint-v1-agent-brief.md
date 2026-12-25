@@ -2,7 +2,7 @@
 
 *Official Project Name:* **PrintIt** (formerly "CloudPrint")  
 *Last updated:* 2026-12-19  
-*Reference Architecture:* [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md) and [docs/architecture/](file:///home/anush-kapoor/Documents/PrintIt/docs/architecture/)
+*Reference Architecture:* [AI_CONTEXT.md](AI_CONTEXT.md) and [docs/architecture/](docs/architecture/)
 
 You are the lead engineer on this project. Build v1 of a web-based remote printing system: the **frontend (web app)**, the **backend**, and the **printer daemon**. Read this brief and all linked architecture docs before doing anything.
 
@@ -35,43 +35,43 @@ Actors:
 
 ## 2. Agreed Architectural Decisions
 
-All foundational decisions have been finalized and documented in [docs/decisions/](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/):
+All foundational decisions have been finalized and documented in [docs/decisions/](docs/decisions/):
 
-- **Tech Stack & Hosting ([DDR 0001](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0001-backend-and-database.md), [DDR 0021](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0021-v1-auth-realtime-and-static-hosting.md)):**
+- **Tech Stack & Hosting ([DDR 0001](docs/decisions/0001-backend-and-database.md), [DDR 0021](docs/decisions/0021-v1-auth-realtime-and-static-hosting.md)):**
   - Frontend: React + Vite (PWA) deployed on Cloudflare Workers (Static Assets) / Cloudflare Pages.
-  - Backend/Database: Supabase (PostgreSQL with strict RLS, isolated `printer_secrets`, `SECURITY DEFINER` RPCs, Supabase Auth with Email + Password & Magic Link fallback, private `print-job-vault` Storage, Realtime, `pg_cron`) + 5 focused Deno Edge Functions (`confirm-pairing`, `join-printer`, `rotate-join-code`, `daemon-job-blobs`, `cancel-print-job`) per [DDR 0020](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md).
-- **Daemon Language & Host ([DDR 0002](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0002-daemon-language.md)):**
+  - Backend/Database: Supabase (PostgreSQL with strict RLS, isolated `printer_secrets`, `SECURITY DEFINER` RPCs, Supabase Auth with Email + Password & Magic Link fallback, private `print-job-vault` Storage, Realtime, `pg_cron`) + 5 focused Deno Edge Functions (`confirm-pairing`, `join-printer`, `rotate-join-code`, `daemon-job-blobs`, `cancel-print-job`) per [DDR 0020](docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md).
+- **Daemon Language & Host ([DDR 0002](docs/decisions/0002-daemon-language.md)):**
   - Python 3.11+ running as a background worker (`python -m printit_daemon.worker`) / `systemd` service.
   - Image composition with `Pillow` and PDF handling with `reportlab`.
   - Local atomic SQLite journal in WAL mode (`0600` permissions).
-  - Outbound-only polling (`rpc_claim_next_job`) + signed-URL blob downloads (`daemon-job-blobs`); Smart Polling for web UI tracked in [docs/ROADMAP.md](file:///home/anush-kapoor/Documents/PrintIt/docs/ROADMAP.md).
+  - Outbound-only polling (`rpc_claim_next_job`) + signed-URL blob downloads (`daemon-job-blobs`); Smart Polling for web UI tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
   - Test printer: Epson L380 (USB, CUPS).
-- **Cryptography & E2EE ([DDR 0003](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0003-crypto-scheme.md), [DDR 0020](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)):**
+- **Cryptography & E2EE ([DDR 0003](docs/decisions/0003-crypto-scheme.md), [DDR 0020](docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)):**
   - Libraries: `libsodium-wrappers` (browser WASM) and `PyNaCl` (Python daemon).
   - Symmetric Cipher: `crypto_aead_xchacha20poly1305_ietf` for files and manifest with Additional Authenticated Data (AAD binding `jobId`, `printerId`, `fileIndex`).
   - Key Wrapping: X25519 sealed box (`crypto_box_seal`).
   - Join Code Fingerprint: 16 characters (80-bit BLAKE2b `RawEncoder` in Crockford base32, `XXXX-XXXX-XXXX-XXXX`) inside a 28-char join code, verified and pinned per browser device (`keyPinning.ts`).
   - File Size Cap: 25 MB per file (100 MB total).
   - Cross-language CI test vectors (bidirectional test: JS <-> Python).
-- **Notifications & Error Scope ([DDR 0004](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0004-notifications.md), [DDR 0021](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0021-v1-auth-realtime-and-static-hosting.md)):**
-  - In-app live status toasts/banners via user-scoped Supabase Realtime (Web Push removed in [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md); Smart Polling & Web Push tracked in [docs/ROADMAP.md](file:///home/anush-kapoor/Documents/PrintIt/docs/ROADMAP.md)).
+- **Notifications & Error Scope ([DDR 0004](docs/decisions/0004-notifications.md), [DDR 0021](docs/decisions/0021-v1-auth-realtime-and-static-hosting.md)):**
+  - In-app live status toasts/banners via user-scoped Supabase Realtime (Web Push removed in [DDR 0019](docs/decisions/0019-remove-deno-edge-functions-and-web-push.md); Smart Polling & Web Push tracked in [docs/ROADMAP.md](docs/ROADMAP.md)).
   - Generic privacy-preserving notification payloads (*"Your document is printed and ready for pickup!"*).
   - Printer-level errors (jam, out of paper) notify both owner and active members.
-- **Execution Timing ([DDR 0005](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0005-encryption-timing.md)):**
+- **Execution Timing ([DDR 0005](docs/decisions/0005-encryption-timing.md)):**
   - Unified Milestone 4: Encryption is built directly into the job pipeline from day one; no temporary plaintext pipelines.
-- **Daemon Pairing Flow ([DDR 0006](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0006-daemon-pairing-flow.md), [DDR 0020](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)):**
+- **Daemon Pairing Flow ([DDR 0006](docs/decisions/0006-daemon-pairing-flow.md), [DDR 0020](docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)):**
   - Hardened RFC 8628 Device Flow with two codes: secret 256-bit `device_code` (held only by CLI) + 8-char `user_code` (Crockford base32 typed on web), finalized by `confirm-pairing` Edge Function.
   - Full 16-character (80-bit) fingerprint match.
   - Interactive operator reverse-confirmation in the terminal (`Accept pairing with this account? [y/N]`).
-- **Access Control & Membership ([DDR 0007](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0007-printer-membership-flow.md), [DDR 0020](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)):**
+- **Access Control & Membership ([DDR 0007](docs/decisions/0007-printer-membership-flow.md), [DDR 0020](docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)):**
   - Hybrid 28-char Join Code (peppered HMAC-SHA256 in `join-printer`) + Owner Approval Queue (`pending_approval` -> `active`).
   - Owner can approve, reject, or remove members at any time (immediately cancelling pending/claimed jobs).
   - Join code rotation via `python -m printit_daemon.setup --rotate-code`.
   - Protection via user/IP rate-limiting tables (`join_code_attempts`, `security_attempt_counters`).
-- **Name Stamp Placement ([DDR 0008](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0008-name-stamp-placement.md)):**
+- **Name Stamp Placement ([DDR 0008](docs/decisions/0008-name-stamp-placement.md)):**
   - Neat single-line footer rendered in the bottom margin outside photo slots.
   - Opt-in toggle per job; preview shows what will be printed.
-- **Data Retention & Expiry TTL ([DDR 0009](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0009-data-retention-ttl.md)):**
+- **Data Retention & Expiry TTL ([DDR 0009](docs/decisions/0009-data-retention-ttl.md)):**
   - Immediate file purge from storage on terminal state (`printed` or `cancelled`).
   - 72-hour TTL for unprinted jobs via `pg_cron`.
   - 30-day retention in local daemon SQLite journal for deduplication and restart recovery.
@@ -111,6 +111,6 @@ All foundational decisions have been finalized and documented in [docs/decisions
   - **Milestone 3 (Printers & Membership):** Pairing flow (RFC 8628), join code Argon2id hashing, fingerprint verification, approval queue, member management, `daemon --setup`.
   - **Milestone 4 (Unified Job Pipeline & Encryption Engine):** Encrypted manifest schema, client libsodium encryptor, storage upload, server atomic claim & lease RPC, daemon claim worker, `/dev/shm` RAM decryption & hash validation, Pillow/ReportLab layout composition, margin footer stamp, CUPS printing (`lp`), SQLite WAL journal, crash recovery, and immediate storage purge.
   - **Milestone 5 (Print UI & Preview):** Responsive React PWA, horizontal bottom layout selector, interactive canvas preview (drag, reposition, crop, zoom), documents tab (PDF), job list with cancel button.
-  - **Milestone 6 (Live Status & Notifications):** Realtime WebSocket updates, in-app toast notifications, error taxonomy (job vs printer level), owner jam alerts (Web Push / Edge Function later removed in [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
+  - **Milestone 6 (Live Status & Notifications):** Realtime WebSocket updates, in-app toast notifications, error taxonomy (job vs printer level), owner jam alerts (Web Push / Edge Function later removed in [DDR 0019](docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
   - **Milestone 7 (Hardening & Security Verification):** COMPLETED — Rate limits, 72h TTL cron, `printer_secrets` isolation, 5 Edge Functions, 80-bit fingerprints, per-device key pinning, strict `profiles`/`storage.objects` RLS, automated test verification of all 23 threat cases.
   - **Milestone 8 (Real-Printer Testing):** IN PROGRESS — Live deployment on Cloudflare Workers Static Assets (`printit.printit-app.workers.dev`) and hardware QA on Epson L380.

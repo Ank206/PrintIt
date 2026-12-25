@@ -3,8 +3,8 @@
 - **Status:** AGREED
 - **Date:** 2026-12-13
 - **Decided by:** Lead Engineer & Project Owner
-- **Supersedes (Partially):** [DDR 0004](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0004-notifications.md) (Web Push delivery), [DDR 0010](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0010-realtime-and-push-notification-pipeline.md) (Service Worker & `send-web-push` Edge Function)
-- **Related Records:** [DDR 0001](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0001-backend-and-database.md), [DDR 0014](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0014-hardening-reconciliation-and-abuse-mitigation.md), [DDR 0015](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0015-pairing-bridge-and-daemon-identity.md)
+- **Supersedes (Partially):** [DDR 0004](0004-notifications.md) (Web Push delivery), [DDR 0010](0010-realtime-and-push-notification-pipeline.md) (Service Worker & `send-web-push` Edge Function)
+- **Related Records:** [DDR 0001](0001-backend-and-database.md), [DDR 0014](0014-hardening-reconciliation-and-abuse-mitigation.md), [DDR 0015](0015-pairing-bridge-and-daemon-identity.md)
 
 ---
 

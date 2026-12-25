@@ -44,5 +44,5 @@ We chose **Option 2: Supabase Ecosystem** (PostgreSQL, Supabase Auth, Storage, a
 
 ## Consequences
 - We will use PostgreSQL schemas with Row Level Security (RLS) policies.
-- Database functions (`SECURITY DEFINER` RPCs) and `pg_cron` handle server-authoritative actions (pairing, join code hashing, job claiming). *(Note: Deno Edge Functions were later removed per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).*
+- Database functions (`SECURITY DEFINER` RPCs) and `pg_cron` handle server-authoritative actions (pairing, join code hashing, job claiming). *(Note: Deno Edge Functions were later removed per [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md)).*
 - We will set up a lightweight scheduled keep-alive ping to ensure the Supabase free instance stays active during periods without test prints.

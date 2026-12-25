@@ -1,6 +1,6 @@
 # Decision Record 0004: Notifications & Error Scope
 
-- **Status:** PARTIALLY SUPERSEDED by [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md) (Web Push & Edge Function removed; In-App Realtime remains active)
+- **Status:** PARTIALLY SUPERSEDED by [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md) (Web Push & Edge Function removed; In-App Realtime remains active)
 - **Date:** 2026-10-10
 - **Decided by:** Lead Engineer & Project Owner
 

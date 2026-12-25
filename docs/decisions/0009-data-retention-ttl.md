@@ -19,7 +19,7 @@ We chose **Option 2: 72-Hour (3-Day) Expiry TTL**.
 ## Lifecycle Specification
 
 ### 1. Successful / Cancelled Jobs
-- As soon as a job reaches a terminal state (`printed` or `cancelled`), a PostgreSQL trigger (`handle_job_terminal_cleanup`) stages `[manifest_storage_path] || file_storage_paths` in `storage_cleanup_queue` for storage purge (implemented in Milestone 7 / [DDR 0014](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0014-hardening-reconciliation-and-abuse-mitigation.md); Deno Edge Functions are not used per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)).
+- As soon as a job reaches a terminal state (`printed` or `cancelled`), a PostgreSQL trigger (`handle_job_terminal_cleanup`) stages `[manifest_storage_path] || file_storage_paths` in `storage_cleanup_queue` for storage purge (implemented in Milestone 7 / [DDR 0014](0014-hardening-reconciliation-and-abuse-mitigation.md); Deno Edge Functions are not used per [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md)).
 
 ### 2. Unclaimed / Stranded Jobs (72-Hour TTL)
 - If a job remains in `pending` or `delayed` state for more than **72 hours** (e.g. printer powered off over a weekend or holiday):

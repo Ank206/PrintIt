@@ -3,7 +3,7 @@
 - **Status:** AGREED
 - **Date:** 2026-10-13
 - **Decided by:** Lead Engineer & Project Owner
-- **Reference:** [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md), [DDR 0003](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0003-crypto-scheme.md), [DDR 0016](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0016-printer-selection-and-worker-dispatch.md)
+- **Reference:** [AI_CONTEXT.md](../../AI_CONTEXT.md), [DDR 0003](0003-crypto-scheme.md), [DDR 0016](0016-printer-selection-and-worker-dispatch.md)
 
 ---
 

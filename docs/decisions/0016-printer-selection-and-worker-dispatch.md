@@ -3,7 +3,7 @@
 - **Status:** AGREED
 - **Date:** 2026-10-12
 - **Decided by:** Lead Engineer & Project Owner
-- **Reference:** [AI_CONTEXT.md](file:///home/anush-kapoor/Documents/PrintIt/AI_CONTEXT.md), [DDR 0015](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0015-pairing-bridge-and-daemon-identity.md)
+- **Reference:** [AI_CONTEXT.md](../../AI_CONTEXT.md), [DDR 0015](0015-pairing-bridge-and-daemon-identity.md)
 
 ---
 

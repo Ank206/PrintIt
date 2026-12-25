@@ -45,7 +45,7 @@ We chose **Option 1: Python 3.11+** for the daemon.
 ---
 
 ## Key Daemon Architectural Principles (Adopted)
-1. **Daemon Identity:** Daemon authenticates using a scoped per-printer 256-bit `daemon_token` verified against `auth_token_hash` in PostgreSQL RPCs (updated in [DDR 0015](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0015-pairing-bridge-and-daemon-identity.md); Deno Edge Functions removed per [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md)). Tokens saved with `0600` permissions.
+1. **Daemon Identity:** Daemon authenticates using a scoped per-printer 256-bit `daemon_token` verified against `auth_token_hash` in PostgreSQL RPCs (updated in [DDR 0015](0015-pairing-bridge-and-daemon-identity.md); Deno Edge Functions removed per [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md)). Tokens saved with `0600` permissions.
 2. **Never expose service-role key:** Neither the frontend browser nor the daemon will ever have the Supabase service-role key.
 3. **Realtime as a Hint:** WebSockets provide instant notification, but daemon will always maintain a periodic polling fallback (every 30–60s) and reconcile on reconnect to ensure no job is ever stranded.
 4. **RAM Decryption:** Temporary files will only ever touch `/dev/shm` and be wiped immediately after submission to CUPS.

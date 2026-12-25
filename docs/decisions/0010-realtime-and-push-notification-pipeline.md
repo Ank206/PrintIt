@@ -1,9 +1,9 @@
 # Decision Record 0010: Realtime & Web Push Notification Pipeline
 
-- **Status:** PARTIALLY SUPERSEDED by [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md) (Section 1 In-App Realtime remains active; Section 2 Web Push / `send-web-push` removed)
+- **Status:** PARTIALLY SUPERSEDED by [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md) (Section 1 In-App Realtime remains active; Section 2 Web Push / `send-web-push` removed)
 - **Date:** 2026-10-10
 - **Decided by:** Lead Engineer & Project Owner
-- **Related Records:** [0004-notifications.md](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0004-notifications.md)
+- **Related Records:** [0004-notifications.md](0004-notifications.md)
 
 ---
 

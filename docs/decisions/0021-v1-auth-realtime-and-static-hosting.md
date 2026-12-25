@@ -3,7 +3,7 @@
 - **Status:** AGREED
 - **Date:** 2026-12-17
 - **Decided by:** Lead Engineer & Project Owner
-- **Related Records:** [DDR 0001](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0001-backend-and-database.md), [DDR 0004](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0004-notifications.md), [DDR 0010](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0010-realtime-and-push-notification-pipeline.md), [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md), [DDR 0020](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)
+- **Related Records:** [DDR 0001](0001-backend-and-database.md), [DDR 0004](0004-notifications.md), [DDR 0010](0010-realtime-and-push-notification-pipeline.md), [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md), [DDR 0020](0020-rls-hardening-edge-functions-and-80bit-fingerprints.md)
 
 ---
 
@@ -31,7 +31,7 @@ Ahead of PrintIt v1 release and static web deployment, four operational and secu
   - Do **not** subscribe to Postgres Changes as `anon` before sign-in; pass `userId` and subscribe only after a confirmed `authenticated` session is active, tearing down channels on sign-out or user switch.
   - Filter `print_jobs` Realtime subscription strictly with `user_id=eq.${userId}`.
   - Resolve printer names by `update.printerId` / `alert.printerId` instead of relying on the currently selected printer, and deduplicate consecutive identical status toasts.
-- **Future Work:** Introducing **Smart Polling** (with visibility-aware intervals and reconnect reconciliation) and **Push Notifications** is documented in [docs/ROADMAP.md](file:///home/anush-kapoor/Documents/PrintIt/docs/ROADMAP.md).
+- **Future Work:** Introducing **Smart Polling** (with visibility-aware intervals and reconnect reconciliation) and **Push Notifications** is documented in [docs/ROADMAP.md](../ROADMAP.md).
 
 ### C. SQL RLS, Profiles Privacy & Storage Fixes (`20261217000001`, `20261218000001`, `20261218000002`)
 - Update `"Printer members and owners can read printer events"` on `public.printer_events` to check `pm.status = 'active'` (via `public.is_current_user_active_printer_member(printer_id)`) and `public.is_current_user_printer_owner(printer_id)`, and support `p_daemon_token` in `rpc_report_printer_event`.

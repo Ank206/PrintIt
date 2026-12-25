@@ -1,6 +1,6 @@
 # PrintIt: End-to-End Encrypted Remote Printing System
 
-[![PrintIt CI](https://github.com/anush-kapoor/PrintIt/actions/workflows/ci.yml/badge.svg)](https://github.com/anush-kapoor/PrintIt/actions/workflows/ci.yml)
+[![PrintIt CI](https://github.com/Ank206/PrintIt/actions/workflows/ci.yml/badge.svg)](https://github.com/Ank206/PrintIt/actions/workflows/ci.yml)
 [![Node Version](https://img.shields.io/badge/node-22.x-green.svg)](https://nodejs.org/)
 [![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue.svg)](https://www.python.org/)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -31,11 +31,11 @@
 ## 1. Executive Summary & Key Features
 
 * **Zero-Knowledge Cloud Infrastructure:** Raw documents and images are encrypted in the client browser with `XChaCha20-Poly1305` using an ephemeral 32-byte Job Key before uploading to Supabase Storage. The symmetric Job Key is wrapped using `X25519` sealed box public-key cryptography (`crypto_box_seal`).
-* **80-Bit Fingerprints & Per-Device Key Pinning:** Every printer X25519 public key generates a 16-character (80-bit) BLAKE2b `RawEncoder` fingerprint (`XXXX-XXXX-XXXX-XXXX`). Browsers verify and pin the printer's public key per user and device in `localStorage` ([keyPinning.ts](file:///home/anush-kapoor/Documents/PrintIt/apps/web/src/utils/keyPinning.ts)) before encrypting any job.
+* **80-Bit Fingerprints & Per-Device Key Pinning:** Every printer X25519 public key generates a 16-character (80-bit) BLAKE2b `RawEncoder` fingerprint (`XXXX-XXXX-XXXX-XXXX`). Browsers verify and pin the printer's public key per user and device in `localStorage` ([keyPinning.ts](apps/web/src/utils/keyPinning.ts)) before encrypting any job.
 * **Interactive WYSIWYG A4 Canvas:** Real-time preview with 1-on-1, 2-on-1, 3-on-1, and 4-on-1 photo grid layouts. Touch gestures allow smooth pan, pinch-to-zoom, 90° rotation, and aspect ratio fitting (`cover` vs `contain`).
-* **300 DPI Client-Side Slot Baking:** Images are rasterized to exact 300 DPI target millimeter dimensions on an off-screen HTML5 `<canvas>` before encryption ([imageBaker.ts](file:///home/anush-kapoor/Documents/PrintIt/apps/web/src/utils/imageBaker.ts)).
+* **300 DPI Client-Side Slot Baking:** Images are rasterized to exact 300 DPI target millimeter dimensions on an off-screen HTML5 `<canvas>` before encryption ([imageBaker.ts](apps/web/src/utils/imageBaker.ts)).
 * **Document Printing:** PDF printing with client-side page rendering (via `pdfjs-dist` inline worker).
-* **Email + Password Auth & Magic Link Fallback:** Mandatory email confirmation on sign-up, password reset recovery (`PASSWORD_RECOVERY`), and passwordless Magic Link fallback ([LoginScreen.tsx](file:///home/anush-kapoor/Documents/PrintIt/apps/web/src/components/LoginScreen.tsx)).
+* **Email + Password Auth & Magic Link Fallback:** Mandatory email confirmation on sign-up, password reset recovery (`PASSWORD_RECOVERY`), and passwordless Magic Link fallback ([LoginScreen.tsx](apps/web/src/components/LoginScreen.tsx)).
 * **Hardened RFC 8628 Pairing Flow:** Dual-code pairing (256-bit secret `device_code` held by CLI, 8-char `user_code` entered on web, 16-char fingerprint verification, and interactive terminal reverse confirmation) finalized via the `confirm-pairing` Edge Function.
 * **Peppered 28-Char Join Codes & Approval Queue:** 28-character Crockford Base32 join codes (`12 random secret chars + 16 fingerprint chars`), hashed with external `HMAC-SHA256(JOIN_CODE_PEPPER, secret_12)` inside Deno Edge Functions, protected by user/IP rate limits and an owner approval queue (`pending_approval` → `active`).
 * **Private Blob Vault & Signed-URL Broker:** `print-job-vault` is completely private (`authenticated` users only have `INSERT` under `jobs/<auth.uid()>/...`). The daemon fetches ciphertexts via 60-second signed URLs minted by `daemon-job-blobs` after constant-time `daemon_token` verification.
@@ -210,7 +210,7 @@ PrintIt/
 
 ## 4. Design Decision Records (DDRs) Quick Reference
 
-The architecture of PrintIt is governed by formal Design Decision Records in [`docs/decisions/`](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/):
+The architecture of PrintIt is governed by formal Design Decision Records in [`docs/decisions/`](docs/decisions/):
 
 | DDR | Title | Summary & Decision |
 | :--- | :--- | :--- |
@@ -252,7 +252,7 @@ The architecture of PrintIt is governed by formal Design Decision Records in [`d
 ### 1. Monorepo Installation
 
 ```bash
-git clone https://github.com/anush-kapoor/PrintIt.git
+git clone https://github.com/Ank206/PrintIt.git
 cd PrintIt
 npm install
 ```
@@ -261,8 +261,8 @@ npm install
 
 ### 2. Supabase Backend Configuration
 
-1. In the Supabase Dashboard **SQL Editor**, execute [`supabase/full_schema.sql`](file:///home/anush-kapoor/Documents/PrintIt/supabase/full_schema.sql) for a fresh project (or apply incremental files in `supabase/migrations/` on an existing DB).
-2. Run [`supabase/tests/test_anon_lockdown_and_rls.sql`](file:///home/anush-kapoor/Documents/PrintIt/supabase/tests/test_anon_lockdown_and_rls.sql) in the SQL Editor and verify it finishes with `ALL_RLS_AND_LOCKDOWN_CHECKS_PASSED`.
+1. In the Supabase Dashboard **SQL Editor**, execute [`supabase/full_schema.sql`](supabase/full_schema.sql) for a fresh project (or apply incremental files in `supabase/migrations/` on an existing DB).
+2. Run [`supabase/tests/test_anon_lockdown_and_rls.sql`](supabase/tests/test_anon_lockdown_and_rls.sql) in the SQL Editor and verify it finishes with `ALL_RLS_AND_LOCKDOWN_CHECKS_PASSED`.
 3. Under **Storage**, create a **private** bucket named `print-job-vault`.
 4. Under **Authentication → Providers → Email**, enable **Email** and **Confirm email**, and add your app URLs (`http://localhost:3000` and your deployed HTTPS URL) to **Authentication → URL Configuration → Redirect URLs**.
 5. Set Edge Function pepper secret and deploy the 5 Edge Functions:
@@ -352,7 +352,7 @@ python3 -m printit_daemon.worker
 
 ## 6. Cloudflare Deployment Guide
 
-The web app ships with [`wrangler.jsonc`](file:///home/anush-kapoor/Documents/PrintIt/wrangler.jsonc) (`assets.directory = "./apps/web/dist"`, `not_found_handling = "single-page-application"`) and [`apps/web/public/_headers`](file:///home/anush-kapoor/Documents/PrintIt/apps/web/public/_headers) (CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
+The web app ships with [`wrangler.jsonc`](wrangler.jsonc) (`assets.directory = "./apps/web/dist"`, `not_found_handling = "single-page-application"`) and [`apps/web/public/_headers`](apps/web/public/_headers) (CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
 
 * **Root directory:** `.`
 * **Build command:** `npm run build`

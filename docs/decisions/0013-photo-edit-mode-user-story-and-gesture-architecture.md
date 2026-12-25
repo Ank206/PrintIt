@@ -26,8 +26,8 @@
 ## 2. Technical Architecture & Component Map
 
 The implementation is located in:
-- Component: [`A4PreviewSheet.tsx`](file:///home/anush-kapoor/Documents/PrintIt/apps/web/src/components/A4PreviewSheet.tsx)
-- Styles: [`index.css`](file:///home/anush-kapoor/Documents/PrintIt/apps/web/src/index.css)
+- Component: [`A4PreviewSheet.tsx`](../../apps/web/src/components/A4PreviewSheet.tsx)
+- Styles: [`index.css`](../../apps/web/src/index.css)
 
 ### State & Tracking Refs
 

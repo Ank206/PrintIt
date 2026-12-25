@@ -3,7 +3,7 @@
 - **Status:** AGREED
 - **Date:** 2026-12-15
 - **Decided by:** Lead Engineer & Project Owner
-- **Updates / Supersedes Partially:** [DDR 0019](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0019-remove-deno-edge-functions-and-web-push.md) (re-introduces minimal Deno Edge Functions strictly for external peppering and Storage signed URLs; Web Push remains excluded), [DDR 0003](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0003-crypto-scheme.md), [DDR 0007](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0007-printer-membership-flow.md), [DDR 0015](file:///home/anush-kapoor/Documents/PrintIt/docs/decisions/0015-pairing-bridge-and-daemon-identity.md)
+- **Updates / Supersedes Partially:** [DDR 0019](0019-remove-deno-edge-functions-and-web-push.md) (re-introduces minimal Deno Edge Functions strictly for external peppering and Storage signed URLs; Web Push remains excluded), [DDR 0003](0003-crypto-scheme.md), [DDR 0007](0007-printer-membership-flow.md), [DDR 0015](0015-pairing-bridge-and-daemon-identity.md)
 
 ---
 
